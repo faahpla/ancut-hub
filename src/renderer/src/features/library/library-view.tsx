@@ -1,4 +1,6 @@
 import {
+  ChevronDown,
+  ChevronRight,
   Clapperboard,
   Combine,
   Download,
@@ -7,6 +9,8 @@ import {
   FolderSearch,
   Loader2,
   Move,
+  Pin,
+  PinOff,
   PlayCircle,
   RefreshCw,
   Search,
@@ -26,15 +30,35 @@ import type { RecentEpisode } from '@shared/types'
 import { AnimePage } from './anime-page'
 import { Capa, Cobertura } from './capa'
 import { DeleteEpisodeDialog } from './delete-episode-dialog'
-import { agruparPorAnime, filtrar, todosOsEpisodios, type Anime } from './group-episodes'
+import { agruparPorAnime, filtrar, pastaDoAnime, todosOsEpisodios, type Anime } from './group-episodes'
 import { ImportCastDialog } from './import-cast-dialog'
+import {
+  BarraFina,
+  quando,
+  Segmentado,
+  SeletorOrdem,
+  TrocaVisao,
+  useLembrado,
+  useListaLembrada,
+  VISOES,
+  type Visao
+} from './library-ui'
 import { MergeAnimeDialog } from './merge-anime-dialog'
 import { OrganizeDialog } from './organize-dialog'
 import { SeasonDialog } from './season-dialog'
 import { ToBrollDialog } from './to-broll-dialog'
 
 type Filtro = 'tudo' | 'series' | 'filmes'
-type Ordem = 'recentes' | 'nome' | 'cenas' | 'menos'
+const ORDENS = [
+  ['recentes', 'Analisados por último'],
+  ['antigos', 'Analisados primeiro'],
+  ['nome', 'Nome (A–Z)'],
+  ['nome-desc', 'Nome (Z–A)'],
+  ['episodios', 'Mais episódios'],
+  ['cenas', 'Mais cenas'],
+  ['menos', 'Menos personagens marcados']
+] as const
+type Ordem = (typeof ORDENS)[number][0]
 
 /**
  * A Biblioteca: o acervo em capas, e — com um anime aberto — a página dele.
@@ -80,7 +104,22 @@ export function LibraryView({
   const ir = useNav((s) => s.ir)
 
   const [filtro, setFiltro] = useState<Filtro>('tudo')
-  const [ordem, setOrdem] = useState<Ordem>('recentes')
+  // A ordem, o tamanho das capas e os fixados ficam guardados: a Biblioteca
+  // abre do jeito que ele deixou.
+  const [ordem, setOrdem] = useLembrado<Ordem>(
+    'ancut.biblioteca.ordem',
+    'recentes',
+    ORDENS.map(([id]) => id)
+  )
+  const [visao, setVisao] = useLembrado<Visao>('ancut.biblioteca.visao', 'capas', VISOES)
+  const [fixados, setFixados] = useListaLembrada('ancut.biblioteca.fixados')
+  const fixado = (a: Anime): boolean => fixados.includes(a.pasta.toLowerCase())
+  const alternarFixado = (a: Anime): void => {
+    const k = a.pasta.toLowerCase()
+    setFixados(fixados.includes(k) ? fixados.filter((x) => x !== k) : [...fixados, k])
+  }
+  /** O quadro dos episódios sumidos começa fechado: é aviso, não é a tela. */
+  const [verSumidos, setVerSumidos] = useState(false)
 
   /** O que o último exportar/importar/repescar fez — uma linha no topo. */
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
@@ -217,16 +256,27 @@ export function LibraryView({
       (a) => filtro === 'tudo' || (filtro === 'filmes' ? a.filme : !a.filme)
     )
     const pct = (a: Anime): number => (a.cenas ? a.marcadas / a.cenas : 0)
-    return [...lista].sort((a, b) =>
-      ordem === 'nome'
-        ? a.nome.localeCompare(b.nome, 'pt-BR')
-        : ordem === 'cenas'
-          ? b.cenas - a.cenas
-          : ordem === 'menos'
-            ? pct(a) - pct(b)
-            : b.recente.localeCompare(a.recente)
-    )
+    const nome = (a: Anime, b: Anime): number => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true })
+    const comparar: Record<Ordem, (a: Anime, b: Anime) => number> = {
+      recentes: (a, b) => b.recente.localeCompare(a.recente),
+      antigos: (a, b) => a.recente.localeCompare(b.recente),
+      nome,
+      'nome-desc': (a, b) => nome(b, a),
+      episodios: (a, b) => b.episodios + b.broll.length - (a.episodios + a.broll.length) || nome(a, b),
+      cenas: (a, b) => b.cenas - a.cenas,
+      menos: (a, b) => pct(a) - pct(b)
+    }
+    return [...lista].sort(comparar[ordem] ?? comparar.recentes)
   }, [animes, busca, filtro, ordem])
+  // Os fixados vêm primeiro, na ordem em que foram fixados.
+  const naFrente = useMemo(
+    () =>
+      fixados
+        .map((k) => visiveis.find((a) => a.pasta.toLowerCase() === k))
+        .filter((a): a is Anime => !!a),
+    [fixados, visiveis]
+  )
+  const resto = useMemo(() => visiveis.filter((a) => !fixados.includes(a.pasta.toLowerCase())), [visiveis, fixados])
   const nFilmes = animes.filter((a) => a.filme).length
   const aberto = animePasta ? animes.find((a) => a.pasta === animePasta) ?? null : null
 
@@ -459,6 +509,9 @@ export function LibraryView({
           onClose={() => setMenuAnime(null)}
           items={[
             { label: 'Abrir', icon: PlayCircle, onSelect: () => abrirAnime(menuAnime.anime.pasta) },
+            fixado(menuAnime.anime)
+              ? { label: 'Tirar do topo', icon: PinOff, onSelect: () => alternarFixado(menuAnime.anime) }
+              : { label: 'Fixar no topo', icon: Pin, onSelect: () => alternarFixado(menuAnime.anime) },
             {
               label: 'Achar quem ficou sem marca',
               icon: UserSearch,
@@ -552,14 +605,53 @@ export function LibraryView({
     )
   }
 
-  const recentes = recent.slice(0, 4)
+  const recentes = recent.slice(0, 5)
+  const nSumidos = semPasta.length || missingRoots
+
+  /** Uma lista de títulos no jeito de ver escolhido. */
+  const grade = (lista: Anime[]): JSX.Element =>
+    visao === 'lista' ? (
+      <div className="flex flex-col overflow-hidden rounded-xl border border-border/70 bg-surface/60">
+        {lista.map((anime) => (
+          <LinhaAnime
+            key={anime.pasta}
+            anime={anime}
+            fixado={fixado(anime)}
+            repescando={repescando === anime.pasta}
+            onAbrir={() => abrirAnime(anime.pasta)}
+            onMenu={(x, y) => setMenuAnime({ x, y, anime })}
+          />
+        ))}
+      </div>
+    ) : (
+      <div
+        className={cn(
+          'grid gap-3.5',
+          visao === 'compacto'
+            ? 'grid-cols-[repeat(auto-fill,minmax(158px,1fr))]'
+            : 'grid-cols-[repeat(auto-fill,minmax(208px,1fr))] gap-4'
+        )}
+      >
+        {lista.map((anime) => (
+          <CartaoAnime
+            key={anime.pasta}
+            anime={anime}
+            compacto={visao === 'compacto'}
+            fixado={fixado(anime)}
+            repescando={repescando === anime.pasta}
+            onAbrir={() => abrirAnime(anime.pasta)}
+            onMenu={(x, y) => setMenuAnime({ x, y, anime })}
+          />
+        ))}
+      </div>
+    )
 
   return (
     <div className="animate-rise-in mx-auto flex w-full max-w-[1500px] flex-col gap-5">
-      <header className="flex flex-wrap items-end gap-3">
-        <div className="flex min-w-[260px] flex-1 flex-col gap-1">
+      <header className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-[240px] flex-1 flex-col">
           <h1 className="text-[26px] font-bold tracking-tight">Biblioteca</h1>
-          <p className="text-[14px] text-muted-foreground">
+          <p className="text-[13.5px] text-muted-foreground">
             {animes.length} {animes.length === 1 ? 'título' : 'títulos'} · {recent.length}{' '}
             {recent.length === 1 ? 'episódio' : 'episódios'} ·{' '}
             {recent.reduce((s, e) => s + e.shotCount, 0).toLocaleString('pt-BR')} cenas
@@ -571,7 +663,7 @@ export function LibraryView({
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder="Procurar anime, filme ou série…"
-            className="h-10 w-72 rounded-lg border border-border bg-surface-sunken/80 pl-9 pr-8 text-[13.5px] outline-none placeholder:text-muted-foreground/70 focus:border-primary/60"
+            className="h-10 w-80 rounded-lg border border-border bg-surface-sunken/80 pl-9 pr-8 text-[13.5px] outline-none placeholder:text-muted-foreground/70 focus:border-primary/60"
           />
           {busca && (
             <button
@@ -584,17 +676,8 @@ export function LibraryView({
             </button>
           )}
         </div>
-        {buscando && visiveis.length > 0 && (
-          <Button
-            className="h-10 gap-1.5"
-            title="Mudar o tipo (episódio, abertura, encerramento), o número e a pasta de tudo que apareceu na busca, de uma vez"
-            onClick={() => setOrganizando(visiveis.flatMap((a) => a.temporadas.flatMap((t) => t.episodios)))}
-          >
-            <Shapes />
-            Organizar o que apareceu
-          </Button>
-        )}
         <Button
+          variant="ghost"
           className="h-10 gap-1.5"
           disabled={religando}
           title="Procura de novo as pastas dos episódios — pra quando você mudou anime de pasta no Explorer. Nada é movido nem apagado."
@@ -604,6 +687,7 @@ export function LibraryView({
           Atualizar pastas
         </Button>
         <Button
+          variant="ghost"
           className="h-10 gap-1.5"
           title="Abre um pacote de personagens exportado por outro AnCut: nomes, fotos de rosto e o reconhecimento de cada um. Só soma — nada daqui é apagado."
           onClick={() => void importarPersonagens()}
@@ -613,87 +697,62 @@ export function LibraryView({
         </Button>
       </header>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="inline-flex gap-1 rounded-xl border border-border/70 bg-surface-sunken/70 p-1">
-          {(
-            [
-              ['tudo', 'Tudo', animes.length],
-              ['series', 'Animes', animes.length - nFilmes],
-              ['filmes', 'Filmes', nFilmes]
-            ] as const
-          ).map(([id, rotulo, n]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setFiltro(id)}
-              aria-pressed={filtro === id}
-              className={cn(
-                'h-8 rounded-lg px-3.5 text-[13px] font-semibold transition-colors',
-                filtro === id ? 'bg-surface-hover text-foreground' : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {rotulo} <span className="font-medium text-muted-foreground">{n}</span>
-            </button>
-          ))}
-        </div>
-        <select
-          aria-label="Ordem"
-          value={ordem}
-          onChange={(e) => setOrdem(e.target.value as Ordem)}
-          className="h-10 rounded-lg border border-border bg-surface-sunken/80 px-2.5 text-[13px] outline-none focus:border-primary/60"
-        >
-          <option value="recentes">Analisados por último</option>
-          <option value="nome">Nome</option>
-          <option value="cenas">Mais cenas</option>
-          <option value="menos">Menos personagens marcados</option>
-        </select>
-      </div>
-
       {avisos}
 
       {/*
-        EPISODIOS QUE SUMIRAM DO DISCO. Era uma pilula "1 episodio sem pasta no
-        disco · procurar", sem dizer qual nem o que fazer -- "como caralhos vc
-        quer q eu saiba do que se trata?". Agora: qual episodio, onde estava, e
-        as duas saidas (mostrar a pasta nova, ou tirar da lista).
+        EPISODIOS QUE SUMIRAM DO DISCO. Desde o motor 0.24.8 o motor procura
+        sozinho antes de avisar (pasta que mudou de lugar e sobra de analise
+        repetida, que era o caso da Apotecaria do FAAH). O que sobra aqui sumiu
+        de verdade -- uma linha fina, que abre os detalhes no clique.
       */}
-      {missingRoots > 0 && (
-        <section className="flex flex-col gap-2.5 rounded-xl border border-warning/25 bg-warning/[0.06] px-4 py-3.5">
-          <header className="flex items-center gap-2">
-            <FolderSearch className="size-4 text-warning" />
-            <h2 className="text-[14px] font-semibold">
-              {missingRoots === 1 ? 'Um episódio sumiu do disco' : `${missingRoots} episódios sumiram do disco`}
-            </h2>
-          </header>
-          <p className="max-w-[760px] text-[12.5px] leading-relaxed text-muted-foreground">
-            {missingRoots === 1
-              ? 'A pasta com as cenas dele não está mais onde o AnCut guardou: foi apagada ou mudou de lugar. Ele continua no histórico, mas não aparece na Biblioteca porque não abre.'
-              : 'A pasta com as cenas deles não está mais onde o AnCut guardou: foi apagada ou mudou de lugar. Eles continuam no histórico, mas não aparecem na Biblioteca porque não abrem.'}{' '}
-            Se você moveu a pasta, clique em “Mostrar onde está agora” e escolha a pasta para onde levou. Se apagou de
-            propósito, tire da lista.
-          </p>
-          {semPasta.map((ep) => {
-            const rotulo = `${ep.animeTitle} · ${episodeLabel(ep.season, ep.episode, ep.kind, ep.titulo)}`
-            return (
-              <div key={ep.episodeId} className="flex items-center gap-3 rounded-lg bg-surface-sunken/70 px-3 py-2">
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[13px] font-medium">{rotulo}</span>
-                  <span className="truncate text-[11.5px] text-muted-foreground" title={ep.episodeRoot}>
-                    Estava em {ep.episodeRoot}
-                  </span>
-                </span>
-                <Button size="sm" variant="ghost" onClick={() => setExcluindo({ id: ep.episodeId, rotulo })}>
-                  Tirar da lista
+      {nSumidos > 0 && (
+        <section className="rounded-lg border border-border/70 bg-surface/50 text-[12.5px]">
+          <button
+            type="button"
+            onClick={() => setVerSumidos((v) => !v)}
+            aria-expanded={verSumidos}
+            className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-muted-foreground hover:text-foreground"
+          >
+            <FolderSearch className="size-4 shrink-0 text-warning" />
+            <span className="flex-1">
+              {nSumidos === 1
+                ? '1 episódio do histórico não foi achado no disco'
+                : `${nSumidos} episódios do histórico não foram achados no disco`}
+            </span>
+            <span className="text-primary">{verSumidos ? 'Esconder' : 'Ver qual'}</span>
+            {verSumidos ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+          </button>
+          {verSumidos && (
+            <div className="flex flex-col gap-2 border-t border-border/60 px-3.5 py-3">
+              <p className="max-w-[760px] leading-relaxed text-muted-foreground">
+                O AnCut procurou nas pastas da Biblioteca e não achou. Se você moveu pra outro lugar, clique em
+                “Procurar em outra pasta” e escolha onde está. Se apagou de propósito, tire da lista — nenhum
+                arquivo é apagado.
+              </p>
+              {semPasta.map((ep) => {
+                const rotulo = `${ep.animeTitle} · ${episodeLabel(ep.season, ep.episode, ep.kind, ep.titulo)}`
+                return (
+                  <div key={ep.episodeId} className="flex items-center gap-3 rounded-md bg-surface-sunken/70 px-3 py-2">
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-[13px] font-medium">{rotulo}</span>
+                      <span className="truncate text-[11.5px] text-muted-foreground" title={ep.episodeRoot}>
+                        Estava em {ep.episodeRoot}
+                      </span>
+                    </span>
+                    <Button size="sm" variant="ghost" onClick={() => setExcluindo({ id: ep.episodeId, rotulo })}>
+                      Tirar da lista
+                    </Button>
+                  </div>
+                )
+              })}
+              <div>
+                <Button size="sm" disabled={religando} onClick={() => void procurarEmOutraPasta()}>
+                  <FolderSearch className={cn('size-4', religando && 'animate-pulse')} />
+                  {religando ? 'Procurando…' : 'Procurar em outra pasta'}
                 </Button>
               </div>
-            )
-          })}
-          <div>
-            <Button size="sm" disabled={religando} onClick={() => void procurarEmOutraPasta()}>
-              <FolderSearch className={cn('size-4', religando && 'animate-pulse')} />
-              {religando ? 'Procurando…' : 'Mostrar onde está agora'}
-            </Button>
-          </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -715,23 +774,23 @@ export function LibraryView({
         <>
           {!buscando && recentes.length > 0 && (
             <section className="flex flex-col gap-1.5">
-              <h2 className="px-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/80">
-                Analisados por último
+              <h2 className="px-1 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground/80">
+                Continuar de onde parou
               </h2>
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-1">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-1.5">
                 {recentes.map((ep) => (
                   <button
                     key={ep.episodeId}
                     type="button"
                     onClick={() => onOpen(ep.episodeId)}
                     title={`${ep.animeTitle} · ${episodeLabel(ep.season, ep.episode, ep.kind, ep.titulo)} · ${ep.shotCount} cenas`}
-                    className="flex items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors hover:bg-surface-hover/60"
+                    className="flex items-center gap-2.5 rounded-lg border border-transparent p-1.5 text-left transition-colors hover:border-border/70 hover:bg-surface/80"
                   >
                     <Capa url={ep.coverUrl} className="h-9 w-16 shrink-0 rounded-[5px]" />
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate text-[13px] font-medium">{ep.animeTitle}</span>
+                      <span className="truncate text-[13px] font-medium">{nomeDaPasta(ep)}</span>
                       <span className="truncate text-[11.5px] text-muted-foreground">
-                        {episodeLabel(ep.season, ep.episode, ep.kind, ep.titulo)}
+                        {episodeLabel(ep.season, ep.episode, ep.kind, ep.titulo)} · {quando(ep.processedAt)}
                       </span>
                     </span>
                   </button>
@@ -740,30 +799,61 @@ export function LibraryView({
             </section>
           )}
 
-          <section className="flex flex-col gap-3">
-            {!buscando && (
-              <h2 className="text-[14px] font-semibold text-muted-foreground">
-                {filtro === 'filmes' ? 'Filmes' : filtro === 'series' ? 'Animes' : 'Tudo no acervo'}
-              </h2>
+          {/* A barra de ferramentas da grade: filtro, ordem e o tamanho. */}
+          <div className="sticky top-0 z-10 -mx-2 flex flex-wrap items-center gap-3 rounded-xl bg-background/85 px-2 py-2 backdrop-blur">
+            <Segmentado
+              valor={filtro}
+              onChange={setFiltro}
+              opcoes={[
+                { id: 'tudo', rotulo: 'Tudo', n: animes.length },
+                { id: 'series', rotulo: 'Animes', n: animes.length - nFilmes },
+                { id: 'filmes', rotulo: 'Filmes', n: nFilmes }
+              ]}
+            />
+            <SeletorOrdem valor={ordem} opcoes={ORDENS} onChange={setOrdem} />
+            <span className="flex-1" />
+            {buscando && visiveis.length > 0 && (
+              <Button
+                size="sm"
+                className="gap-1.5"
+                title="Mudar o tipo (episódio, abertura, encerramento), o número e a pasta de tudo que apareceu na busca, de uma vez"
+                onClick={() => setOrganizando(visiveis.flatMap((a) => a.temporadas.flatMap((t) => t.episodios)))}
+              >
+                <Shapes />
+                Organizar o que apareceu
+              </Button>
             )}
-            {visiveis.length === 0 ? (
-              <p className="py-8 text-center text-[13px] text-muted-foreground">
-                {buscando ? `Nada com “${busca}”.` : 'Nada aqui ainda.'}
-              </p>
-            ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(236px,1fr))] gap-4">
-                {visiveis.map((anime) => (
-                  <CartaoAnime
-                    key={anime.pasta}
-                    anime={anime}
-                    repescando={repescando === anime.pasta}
-                    onAbrir={() => abrirAnime(anime.pasta)}
-                    onMenu={(x, y) => setMenuAnime({ x, y, anime })}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
+            <span className="text-[12px] text-muted-foreground">Clique direito num título pra fixar no topo</span>
+            <TrocaVisao valor={visao} onChange={setVisao} />
+          </div>
+
+          {visiveis.length === 0 ? (
+            <p className="py-8 text-center text-[13px] text-muted-foreground">
+              {buscando ? `Nada com “${busca}”.` : 'Nada aqui ainda.'}
+            </p>
+          ) : (
+            <>
+              {naFrente.length > 0 && (
+                <section className="flex flex-col gap-2.5">
+                  <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground">
+                    <Pin className="size-3.5" />
+                    Fixados
+                  </h2>
+                  {grade(naFrente)}
+                </section>
+              )}
+              {resto.length > 0 && (
+                <section className="flex flex-col gap-2.5">
+                  {naFrente.length > 0 && (
+                    <h2 className="text-[13px] font-semibold text-muted-foreground">
+                      {filtro === 'filmes' ? 'Filmes' : filtro === 'series' ? 'Animes' : 'Tudo no acervo'}
+                    </h2>
+                  )}
+                  {grade(resto)}
+                </section>
+              )}
+            </>
+          )}
         </>
       )}
 
@@ -802,24 +892,48 @@ export function LibraryView({
   )
 }
 
-function CartaoAnime({
-  anime,
-  repescando,
-  onAbrir,
-  onMenu
-}: {
+/** O nome que a Biblioteca mostra pro episódio: o da pasta do anime. */
+function nomeDaPasta(ep: RecentEpisode): string {
+  return pastaDoAnime(ep.episodeRoot).split(/[\\/]/).filter(Boolean).at(-1) || ep.animeTitle
+}
+
+/** O selo do canto da capa: quantas temporadas, filme ou B-roll. */
+function seloDe(anime: Anime): string {
+  const t = anime.temporadas.length
+  return t === 0 && anime.broll.length > 0
+    ? 'B-roll'
+    : anime.filme
+      ? 'Filme'
+      : `${t} ${t === 1 ? 'temporada' : 'temporadas'}`
+}
+
+function resumoDe(anime: Anime): string {
+  return [
+    anime.episodios > 0 && `${anime.episodios} ${anime.episodios === 1 ? 'episódio' : 'episódios'}`,
+    anime.broll.length > 0 && `${anime.broll.length} de B-roll`,
+    `${anime.cenas.toLocaleString('pt-BR')} cenas`
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+interface PropsTitulo {
   anime: Anime
+  fixado: boolean
   repescando: boolean
   onAbrir: () => void
   onMenu: (x: number, y: number) => void
-}): JSX.Element {
-  const t = anime.temporadas.length
-  const selo =
-    t === 0 && anime.broll.length > 0
-      ? 'B-roll'
-      : anime.filme
-        ? 'Filme'
-        : `${t} ${t === 1 ? 'temporada' : 'temporadas'}`
+}
+
+function CartaoAnime({
+  anime,
+  compacto,
+  fixado,
+  repescando,
+  onAbrir,
+  onMenu
+}: PropsTitulo & { compacto: boolean }): JSX.Element {
+  const pct = anime.cenas ? Math.round((anime.marcadas / anime.cenas) * 100) : 0
   return (
     <button
       type="button"
@@ -833,28 +947,75 @@ function CartaoAnime({
     >
       <span className="relative block">
         <Capa url={anime.capaUrl} className="aspect-video w-full" />
-        <span className="absolute left-2.5 top-2.5 rounded-full bg-black/70 px-2.5 py-0.5 text-[11.5px] font-semibold text-white">
-          {selo}
-        </span>
+        {!compacto && (
+          <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
+            {seloDe(anime)}
+          </span>
+        )}
+        {fixado && (
+          <span className="absolute right-2 top-2 grid size-6 place-items-center rounded-full bg-black/70 text-primary" title="Fixado no topo">
+            <Pin className="size-3.5" />
+          </span>
+        )}
         {repescando && (
-          <span className="absolute right-2.5 top-2.5 grid size-7 place-items-center rounded-full bg-black/70 text-primary">
+          <span className="absolute bottom-2 right-2 grid size-7 place-items-center rounded-full bg-black/70 text-primary">
             <Loader2 className="size-4 animate-spin" />
           </span>
         )}
+        {compacto && (
+          // No compacto a barrinha vira a borda de baixo da capa.
+          <BarraFina marcadas={anime.marcadas} cenas={anime.cenas} className="absolute inset-x-0 bottom-0 h-[3px] rounded-none bg-black/50" />
+        )}
       </span>
-      <span className="flex flex-col gap-2 px-3.5 pb-3.5 pt-3">
-        <span className="truncate text-[14.5px] font-semibold">{anime.nome}</span>
-        <span className="text-[12.5px] text-muted-foreground">
-          {[
-            anime.episodios > 0 && `${anime.episodios} ${anime.episodios === 1 ? 'episódio' : 'episódios'}`,
-            anime.broll.length > 0 && `${anime.broll.length} de B-roll`,
-            `${anime.cenas.toLocaleString('pt-BR')} cenas`
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+      {compacto ? (
+        <span className="flex flex-col px-2.5 pb-2 pt-1.5">
+          <span className="truncate text-[13px] font-semibold">{anime.nome}</span>
+          <span className="truncate text-[11.5px] text-muted-foreground">
+            {anime.filme ? 'Filme' : `${anime.episodios || anime.broll.length} ${anime.episodios ? 'eps.' : 'B-roll'}`} ·{' '}
+            {pct}%
+          </span>
         </span>
-        <Cobertura marcadas={anime.marcadas} cenas={anime.cenas} />
+      ) : (
+        <span className="flex flex-col gap-1.5 px-3 pb-3 pt-2.5">
+          <span className="truncate text-[14px] font-semibold">{anime.nome}</span>
+          <span className="truncate text-[12px] text-muted-foreground">{resumoDe(anime)}</span>
+          <Cobertura marcadas={anime.marcadas} cenas={anime.cenas} />
+        </span>
+      )}
+    </button>
+  )
+}
+
+/** Uma linha da vista em lista: tudo que o cartão diz, numa altura de 60 px. */
+function LinhaAnime({ anime, fixado, repescando, onAbrir, onMenu }: PropsTitulo): JSX.Element {
+  const pct = anime.cenas ? Math.round((anime.marcadas / anime.cenas) * 100) : 0
+  return (
+    <button
+      type="button"
+      onClick={onAbrir}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onMenu(e.clientX, e.clientY)
+      }}
+      title={anime.pasta}
+      className="group grid grid-cols-[96px_minmax(0,1fr)_minmax(0,280px)_150px_86px_16px] items-center gap-4 border-b border-border/50 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-surface-hover/60"
+    >
+      <Capa url={anime.capaUrl} className="aspect-video w-24 rounded-md" />
+      <span className="flex min-w-0 flex-col">
+        <span className="flex items-center gap-1.5 truncate text-[14px] font-semibold">
+          {fixado && <Pin className="size-3.5 shrink-0 text-primary" />}
+          <span className="truncate">{anime.nome}</span>
+          {repescando && <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" />}
+        </span>
+        <span className="truncate text-[12px] text-muted-foreground">{seloDe(anime)}</span>
       </span>
+      <span className="truncate text-[12.5px] text-muted-foreground">{resumoDe(anime)}</span>
+      <span className="flex items-center gap-2">
+        <BarraFina marcadas={anime.marcadas} cenas={anime.cenas} className="flex-1" />
+        <span className="w-9 shrink-0 text-right text-[12px] tabular-nums text-muted-foreground">{pct}%</span>
+      </span>
+      <span className="text-right text-[12px] text-muted-foreground">{quando(anime.recente)}</span>
+      <ChevronRight className="size-4 text-muted-foreground/60 group-hover:text-foreground" />
     </button>
   )
 }

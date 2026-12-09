@@ -167,7 +167,9 @@ export function AnalyzeView({
         skipCreditShots: ep.skipCreditShots,
         useDanbooru: ep.useDanbooru,
         mediaKind: ep.mediaKind,
-        renderExportMode: ep.renderExportMode
+        renderExportMode: ep.renderExportMode,
+        // Só este pedido grava a pasta e o episódio como padrão.
+        doFormulario: true
       })
     } catch (e) {
       // O start falhou antes do backend subir (ex.: sidecar não encontrado):

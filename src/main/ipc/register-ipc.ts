@@ -396,14 +396,24 @@ export function registerIpc(
     async (_e, req: AnalysisRequest): Promise<{ runId: string }> => {
       // Persiste o que o usuário escolheu ANTES de rodar: se a análise
       // quebrar, os campos continuam preenchidos na próxima abertura.
+      //
+      // A pasta e o episódio só quando o pedido veio do formulário de Novo
+      // corte. Identificar pela Biblioteca manda a pasta de onde o episódio
+      // MORA, com o Anime/Filme que estiver marcado no formulário: identificar
+      // um filme com o formulário em Anime gravava a pasta de filmes como a
+      // de animes, e o próximo anime ia parar lá (FAAH, 12/2026).
       await settings.set({
-        // Cada tipo lembra a sua pasta: a do filme não pode virar a do
-        // anime seguinte (era o que dividia o Black Clover em dois lugares).
-        ...(req.mediaKind === 'live' ? { outputDirFilme: req.outputDir } : { outputDir: req.outputDir }),
-        lastAnime: req.anime,
-        // B-roll vai com número 0 (o motor escolhe): gravar isso faria o
-        // próximo episódio abrir o formulário em "Episódio 0".
-        ...(req.kind === 'BROLL' ? {} : { lastSeason: req.season, lastEpisode: req.episode }),
+        ...(req.doFormulario
+          ? {
+              // Cada tipo lembra a sua pasta: a do filme não pode virar a do
+              // anime seguinte (era o que dividia o Black Clover em dois lugares).
+              ...(req.mediaKind === 'live' ? { outputDirFilme: req.outputDir } : { outputDir: req.outputDir }),
+              lastAnime: req.anime,
+              // B-roll vai com número 0 (o motor escolhe): gravar isso faria o
+              // próximo episódio abrir o formulário em "Episódio 0".
+              ...(req.kind === 'BROLL' ? {} : { lastSeason: req.season, lastEpisode: req.episode })
+            }
+          : {}),
         params: req.params,
         useDanbooru: req.useDanbooru
       })

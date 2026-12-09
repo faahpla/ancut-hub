@@ -17,18 +17,38 @@ import { create } from 'zustand'
  */
 export type Pagina = 'novo' | 'biblioteca' | 'episodio' | 'personagens' | 'cenas' | 'favoritos'
 
+/** Um personagem pedido de outra tela, pra aba Personagens abrir direto nele. */
+export interface PersonagemPedido {
+  nome: string
+  /** O anime da seção (o mesmo personagem pode estar em dois). */
+  anime: string
+  /** Pasta do anime de onde veio o clique: o "voltar" leva de volta pra lá. */
+  voltarPara?: string
+}
+
 interface NavState {
   pagina: Pagina
   /** Pasta do anime aberto dentro da Biblioteca (null = a grade de capas). */
   animePasta: string | null
+  personagemPedido: PersonagemPedido | null
   ir: (pagina: Pagina) => void
   abrirAnime: (pasta: string) => void
+  /**
+   * Clicar num personagem na página do anime. Antes o rosto era só enfeite:
+   * "eu clico e não vou pra eles" (FAAH, 12/2026).
+   */
+  abrirPersonagem: (p: PersonagemPedido) => void
+  esquecerPersonagem: () => void
 }
 
 export const useNav = create<NavState>((set) => ({
   pagina: 'novo',
   animePasta: null,
+  personagemPedido: null,
   // Ir pra Biblioteca pelo menu volta pra grade: é o "início" dela.
-  ir: (pagina) => set(pagina === 'biblioteca' ? { pagina, animePasta: null } : { pagina }),
-  abrirAnime: (pasta) => set({ pagina: 'biblioteca', animePasta: pasta })
+  ir: (pagina) =>
+    set(pagina === 'biblioteca' ? { pagina, animePasta: null } : { pagina, personagemPedido: null }),
+  abrirAnime: (pasta) => set({ pagina: 'biblioteca', animePasta: pasta }),
+  abrirPersonagem: (p) => set({ pagina: 'personagens', personagemPedido: p }),
+  esquecerPersonagem: () => set({ personagemPedido: null })
 }))

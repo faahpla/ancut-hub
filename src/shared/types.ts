@@ -79,6 +79,13 @@ export interface AnalysisRequest {
    *  Com `kind: 'BROLL'` e `episode: 0`, o motor escolhe o número livre. */
   titulo?: string
   origem?: string
+  /**
+   * Veio do formulário de Novo corte. Só aí a pasta e o episódio viram o
+   * padrão da próxima vez: identificar pela Biblioteca e a fila mandam a
+   * pasta de ONDE o episódio está, e gravar isso como padrão trocava a pasta
+   * de animes pela de filmes (e vice-versa).
+   */
+  doFormulario?: boolean
 }
 
 /**

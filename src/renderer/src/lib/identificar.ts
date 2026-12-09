@@ -6,6 +6,8 @@ export interface PrefsIdentificacao {
   skipCreditShots: boolean
   useDanbooru: boolean
   mediaKind: MediaKind
+  /** As pastas de saída de cada tipo (Configurações). */
+  saidas?: { anime: string; live: string }
 }
 
 /**
@@ -19,6 +21,30 @@ export interface PrefsIdentificacao {
 export function saidaDoEpisodio(episodeRoot: string): string {
   const sep = episodeRoot.includes('\\') ? '\\' : '/'
   return episodeRoot.split(sep).slice(0, -2).join(sep)
+}
+
+/** "D:/Animes/" e "d:\animes" são a mesma pasta. */
+const normal = (p: string): string =>
+  p.trim().replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase()
+
+/**
+ * Anime ou filme, pela pasta onde o episódio MORA — e não pelo botão do
+ * formulário de Novo corte.
+ *
+ * Identificar um filme com o formulário em "Anime" usava o reconhecimento de
+ * desenho em gente de verdade (e o contrário também). Quando as duas pastas
+ * de saída são diferentes, a pasta do episódio responde; quando são a mesma
+ * (ou o episódio está noutro lugar), fica o que o formulário diz.
+ */
+export function midiaDoEpisodio(episodeRoot: string, prefs: PrefsIdentificacao): MediaKind {
+  const raiz = normal(saidaDoEpisodio(episodeRoot))
+  const anime = normal(prefs.saidas?.anime ?? '')
+  const live = normal(prefs.saidas?.live ?? '')
+  if (anime && live && anime !== live) {
+    if (raiz === live) return 'live'
+    if (raiz === anime) return 'anime'
+  }
+  return prefs.mediaKind
 }
 
 /**
@@ -55,7 +81,7 @@ export function pedidoDeIdentificacao(
     mergePrevious: false,
     skipCreditShots: prefs.skipCreditShots,
     useDanbooru: prefs.useDanbooru,
-    mediaKind: prefs.mediaKind,
+    mediaKind: midiaDoEpisodio(results.episodeRoot, prefs),
     // O formato do DISCO, não o da tela. É isto que preserva o cache do
     // corte — ver `cutExportMode` em EpisodeResults.
     renderExportMode: results.cutExportMode,

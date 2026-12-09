@@ -4,6 +4,7 @@ import type {
   DiscoveryReadyEvent,
   EpisodeKind,
   EventoLink,
+  MediaKind,
   QualidadeDownload,
   RecentEpisode,
   VideoDoLink
@@ -100,6 +101,14 @@ export interface ItemFila {
   etapa?: string
   /** Recado sobre como terminou ("todos já conhecidos — confirmado sozinho"). */
   nota?: string
+  /**
+   * Anime ou filme, e a pasta de saída, do jeito que estavam NA HORA em que o
+   * vídeo entrou na fila. Lidos na hora de rodar, um anime posto na fila
+   * antes de trocar o formulário pra Filme ia parar na pasta de filmes (e
+   * reconhecido como gente de verdade) — o bug que o FAAH pegou em 12/2026.
+   */
+  midia?: MediaKind
+  saida?: string
 }
 
 interface QueueState {
@@ -222,7 +231,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
           season: p?.season ?? 1,
           episode: p?.episode ?? 1,
           kind: (p?.kind ?? '') as EpisodeKind,
-          status: 'esperando'
+          status: 'esperando',
+          ...daTela()
         })
       }
       set({ itens: [...get().itens, ...novos] })
@@ -238,6 +248,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
       modo: v.modo ?? 'cortar',
       nomeArquivo: nomeDe(v.videoPath),
       status: 'esperando',
+      ...daTela(),
       ...v
     }
     set({ itens: [...get().itens, item] })
@@ -263,7 +274,8 @@ export const useQueueStore = create<QueueState>((set, get) => ({
         origem: o.inicio || o.fim ? `${v.url}#trecho=${o.inicio ?? 0}-${o.fim ?? 0}` : v.url,
         pastaAnime: o.pastaAnime,
         link: { url: v.url, pasta: o.pasta, qualidade: o.qualidade, inicio: o.inicio, fim: o.fim },
-        status: 'esperando' as StatusItem
+        status: 'esperando' as StatusItem,
+        ...daTela()
       }))
     set({ itens: [...get().itens, ...novos] })
   },
@@ -512,7 +524,7 @@ async function dispararProximo(
       season: proximo.season,
       episode: proximo.episode,
       kind: proximo.kind,
-      outputDir: ep.outputDir.trim(),
+      outputDir: proximo.saida || ep.outputDir.trim(),
       // Vazio = o motor decide pela memória de pastas. Na fila os animes
       // podem ser diferentes entre si, então mandar a pasta resolvida do
       // formulário jogaria todos na pasta do último nome digitado. O link
@@ -531,7 +543,7 @@ async function dispararProximo(
       mergePrevious: proximo.modo === 'reconhecer',
       skipCreditShots: ep.skipCreditShots,
       useDanbooru: ep.useDanbooru,
-      mediaKind: ep.mediaKind,
+      mediaKind: proximo.midia ?? ep.mediaKind,
       renderExportMode: ep.renderExportMode,
       titulo: proximo.titulo,
       origem: proximo.origem
@@ -545,6 +557,12 @@ async function dispararProximo(
 }
 
 let ouvindo = false
+
+/** Anime/filme e a pasta de saída que o formulário mostra agora. */
+function daTela(): { midia: MediaKind; saida: string } {
+  const ep = useEpisodeStore.getState()
+  return { midia: ep.mediaKind, saida: ep.outputDir.trim() }
+}
 
 /**
  * Progresso do download no item que está baixando. Um ouvinte só, ligado na

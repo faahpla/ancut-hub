@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Loader2,
   Search,
   Users,
@@ -9,6 +11,7 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useNav } from '@/stores/nav-store'
 import { Rosto } from './capa'
 import { ClipGrid } from './clip-grid'
 import type { CharacterEntry, CharacterShot } from '@shared/types'
@@ -24,6 +27,15 @@ import type { CharacterEntry, CharacterShot } from '@shared/types'
  * escrito de quatro jeitos, somando 573 cenas em 11 episódios; procurar por
  * ele antes disso daria duas listas incompletas.
  */
+/**
+ * As seções que a pessoa abriu, guardadas fora do componente: entrar num
+ * personagem e voltar não fecha tudo de novo. Mas a cada abertura do app
+ * começa tudo fechado — "quero que a aba Personagens já nasça minimizada, eu
+ * que escolho qual abrir" (FAAH, 12/2026). Antes nascia tudo aberto, e eram
+ * 116 rostos de uma vez.
+ */
+const abertasNaSessao = new Set<string>()
+
 export function CharactersView(): JSX.Element {
   const [lista, setLista] = useState<CharacterEntry[] | null>(null)
   const [prefixo, setPrefixo] = useState('')
@@ -34,8 +46,18 @@ export function CharactersView(): JSX.Element {
   const [animeAberto, setAnimeAberto] = useState<string>('')
   const [cenas, setCenas] = useState<CharacterShot[] | null>(null)
   const [largura, setLargura] = useState(180)
-  /** Seções fechadas à mão. Abertas por padrão: com rosto, a grade se lê de relance. */
-  const [recolhidos, setRecolhidos] = useState<string[]>([])
+  /** Seções abertas. Fechadas por padrão (ver `abertasNaSessao`). */
+  const [abertas, setAbertas] = useState<string[]>(() => [...abertasNaSessao])
+  const trocarAbertas = (lista: string[]): void => {
+    abertasNaSessao.clear()
+    for (const a of lista) abertasNaSessao.add(a)
+    setAbertas(lista)
+  }
+  const pedido = useNav((s) => s.personagemPedido)
+  const esquecerPedido = useNav((s) => s.esquecerPersonagem)
+  const abrirAnime = useNav((s) => s.abrirAnime)
+  /** Pasta do anime pra onde o "voltar" leva, quando veio de lá. */
+  const [voltarPara, setVoltarPara] = useState<string | undefined>(undefined)
 
   useEffect(() => {
     let vivo = true
@@ -103,7 +125,7 @@ export function CharactersView(): JSX.Element {
   // em cada resultado não é uma busca, é uma segunda busca. Mesma regra da
   // aba Anime.
   const buscando = busca.trim() !== ''
-  const recolhido = (anime: string): boolean => !buscando && recolhidos.includes(anime)
+  const recolhido = (anime: string): boolean => !buscando && !abertas.includes(anime)
 
   /** Quanto ele tem NESTE anime — o número que a seção mostra. */
   const naSecao = (c: CharacterEntry, anime: string): { shots: number; episodes: number } =>
@@ -123,6 +145,17 @@ export function CharactersView(): JSX.Element {
       setCenas((todas ?? []).filter((s) => !anime || s.anime === anime))
     )
   }
+
+  // Veio de um clique no rosto, na página do anime: abre direto nele.
+  useEffect(() => {
+    if (!pedido || !lista) return
+    const c = lista.find((x) => x.name === pedido.nome)
+    esquecerPedido()
+    if (!c) return
+    setVoltarPara(pedido.voltarPara)
+    abrir(c, c.byAnime?.some((x) => x.anime === pedido.anime) ? pedido.anime : '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedido, lista])
 
   const url = (rel: string): string | null =>
     prefixo && rel ? prefixo + encodeURIComponent(rel) : null
@@ -162,10 +195,27 @@ export function CharactersView(): JSX.Element {
     return (
       <div className="animate-fade-in flex flex-col gap-2.5">
         <header className="flex items-center gap-3">
-          <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setAberto(null)}>
-            <ArrowLeft />
-            Personagens
-          </Button>
+          {voltarPara ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="gap-1.5"
+              onClick={() => {
+                const destino = voltarPara
+                setVoltarPara(undefined)
+                setAberto(null)
+                abrirAnime(destino)
+              }}
+            >
+              <ArrowLeft />
+              {animeAberto || 'Voltar'}
+            </Button>
+          ) : (
+            <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => setAberto(null)}>
+              <ArrowLeft />
+              Personagens
+            </Button>
+          )}
           <h1 className="truncate text-[15px] font-bold">{aberto.name}</h1>
           {animeAberto && (
             <span className="shrink-0 rounded border border-border bg-surface-sunken px-1.5 py-0.5 text-[11px] text-muted-foreground">
@@ -246,18 +296,44 @@ export function CharactersView(): JSX.Element {
         </div>
       </header>
 
+      {visiveis.length > 0 && !buscando && secoes.length > 1 && (
+        <div className="-mb-3 flex items-center justify-between gap-3">
+          <span className="text-[12.5px] text-muted-foreground">
+            {secoes.length} animes · clique num pra abrir
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="gap-1.5"
+            onClick={() => trocarAbertas(abertas.length >= secoes.length ? [] : secoes.map((s) => s.anime))}
+          >
+            {abertas.length >= secoes.length ? <ChevronsDownUp /> : <ChevronsUpDown />}
+            {abertas.length >= secoes.length ? 'Fechar todos' : 'Abrir todos'}
+          </Button>
+        </div>
+      )}
+
       {visiveis.length === 0 ? (
         <p className="py-8 text-center text-[13px] text-muted-foreground">
           {busca ? `Ninguém com “${busca}”.` : 'Nenhum personagem identificado ainda.'}
         </p>
       ) : (
-        secoes.map((sec) => (
-          <section key={sec.anime} className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2">
+        {secoes.map((sec) => (
+          <section
+            key={sec.anime}
+            className={cn(
+              'flex flex-col gap-3 rounded-xl border px-4 py-3 transition-colors',
+              recolhido(sec.anime)
+                ? 'border-border/60 bg-surface/50 hover:border-border hover:bg-surface/80'
+                : 'border-border/80 bg-surface/70 pb-4'
+            )}
+          >
             <button
               type="button"
               onClick={() =>
-                setRecolhidos((a) =>
-                  a.includes(sec.anime) ? a.filter((x) => x !== sec.anime) : [...a, sec.anime]
+                trocarAbertas(
+                  abertas.includes(sec.anime) ? abertas.filter((x) => x !== sec.anime) : [...abertas, sec.anime]
                 )
               }
               aria-expanded={!recolhido(sec.anime)}
@@ -269,8 +345,18 @@ export function CharactersView(): JSX.Element {
                   !recolhido(sec.anime) && 'rotate-90'
                 )}
               />
-              <span className="truncate text-[16px] font-semibold">{sec.anime}</span>
-              <span className="shrink-0 text-[12.5px] text-muted-foreground">
+              <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{sec.anime}</span>
+              {recolhido(sec.anime) && (
+                // Os rostos de quem mais aparece, pra reconhecer a gaveta sem abrir.
+                <span className="hidden shrink-0 -space-x-2 sm:flex">
+                  {sec.gente.slice(0, 6).map((c) => (
+                    <span key={c.name} className="rounded-full ring-2 ring-background">
+                      <Rosto url={c.avatarUrl} nome={c.name} tamanho={28} />
+                    </span>
+                  ))}
+                </span>
+              )}
+              <span className="w-[200px] shrink-0 text-right text-[12.5px] text-muted-foreground">
                 {sec.gente.length} {sec.gente.length === 1 ? 'personagem' : 'personagens'} ·{' '}
                 {sec.cenas.toLocaleString('pt-BR')} cenas
               </span>
@@ -302,7 +388,8 @@ export function CharactersView(): JSX.Element {
               </div>
             )}
           </section>
-        ))
+        ))}
+        </div>
       )}
     </div>
   )
