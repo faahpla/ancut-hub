@@ -113,6 +113,12 @@ export const CH = {
   characterShots: 'results:character-shots',
   /** O que seria apagado ao excluir um episódio. Não apaga nada. */
   deleteEpisodePlan: 'results:delete-episode-plan',
+  /** Vídeos originais que já podem sair do disco. Não apaga nada. */
+  espacoLevantar: 'results:espaco',
+  /** Apaga os originais escolhidos (os cortes ficam). */
+  espacoLiberar: 'results:espaco-liberar',
+  /** Main → renderer: progresso da conferência dos cortes. */
+  espacoEvento: 'results:espaco-evento',
   /** Manda a pasta pra Lixeira do Windows e tira do histórico. */
   deleteEpisodeApply: 'results:delete-episode-apply',
 

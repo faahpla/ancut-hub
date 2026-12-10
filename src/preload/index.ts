@@ -7,6 +7,7 @@ import type {
   AppInfo,
   AppSettings,
   EpisodeKind,
+  EspacoEvento,
   EventoLink,
   HarvestEvent,
   RepescarEvent,
@@ -90,6 +91,16 @@ const bridge: AnCutBridge = {
       ipcRenderer.invoke(CH.removeCharacter, episodeId, characterId),
     characters: (termo = '') => ipcRenderer.invoke(CH.characters, termo),
     characterShots: (ids: number[]) => ipcRenderer.invoke(CH.characterShots, ids),
+    espaco: () => ipcRenderer.invoke(CH.espacoLevantar),
+    liberarEspaco: (episodeIds: number[], deVez: boolean) =>
+      ipcRenderer.invoke(CH.espacoLiberar, episodeIds, deVez),
+    onEspacoEvento: (handler: (event: EspacoEvento) => void) => {
+      const listener = (_e: unknown, payload: EspacoEvento): void => handler(payload)
+      ipcRenderer.on(CH.espacoEvento, listener)
+      return () => {
+        ipcRenderer.off(CH.espacoEvento, listener)
+      }
+    },
     deleteEpisodePlan: (episodeId: number) =>
       ipcRenderer.invoke(CH.deleteEpisodePlan, episodeId),
     deleteEpisodeApply: (episodeId: number) =>

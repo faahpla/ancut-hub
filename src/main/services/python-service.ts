@@ -15,6 +15,8 @@ import type {
   CharacterIndex,
   CharacterShot,
   EpisodeDeletePlan,
+  EspacoEvento,
+  EspacoItem,
   FavToggle,
   TagShot,
   RemoveCharacter,
@@ -368,8 +370,14 @@ export class PythonService {
       episodes: RecentEpisode[]
       missingFolders?: number
       semPasta?: EpisodioSemPasta[]
+      parecidos?: string[][]
     }>(['recent'], 'recent')
-    return { episodes: r?.episodes ?? [], missingFolders: r?.missingFolders ?? 0, semPasta: r?.semPasta ?? [] }
+    return {
+      episodes: r?.episodes ?? [],
+      missingFolders: r?.missingFolders ?? 0,
+      semPasta: r?.semPasta ?? [],
+      parecidos: r?.parecidos ?? []
+    }
   }
 
   explorerScan(episodeId: number): Promise<ExplorerChanges | null> {
@@ -561,6 +569,56 @@ export class PythonService {
       ['delete-episode', String(episodeId), 'apply'],
       'delete-episode'
     )
+  }
+
+  /** Tem análise rodando agora? (Apagar o original no meio dela não pode.) */
+  get analisando(): boolean {
+    return this.current !== null && !this.encerrando
+  }
+
+  /** Vídeos originais que já podem sair do disco. */
+  async espaco(): Promise<EspacoItem[] | null> {
+    const r = await this.runOneShot<{ itens: EspacoItem[] }>(['espaco'], 'espaco')
+    return r?.itens ?? null
+  }
+
+  /**
+   * A última conferência antes de apagar: o motor abre clipe por clipe. Sem
+   * timeout, como a repescagem — são dezenas de milhares de arquivos.
+   */
+  espacoConferir(
+    episodeIds: number[],
+    onEvent: (event: EspacoEvento) => void
+  ): Promise<{ sim: EspacoItem[]; nao: EspacoItem[] } | null> {
+    const backend = resolveBackend()
+    if (!backend || episodeIds.length === 0) return Promise.resolve(null)
+
+    return new Promise((resolve) => {
+      let resultado: { sim: EspacoItem[]; nao: EspacoItem[] } | null = null
+      const child = spawn(
+        backend.cmd,
+        [...backend.args, 'espaco-conferir', episodeIds.map((i) => String(Math.trunc(i))).join(',')],
+        { cwd: backend.cwd, windowsHide: true, env: ENGINE_ENV }
+      )
+      const reader = new LineReader((line) => {
+        let parsed: { type?: string }
+        try {
+          parsed = JSON.parse(line) as { type?: string }
+        } catch {
+          return
+        }
+        if (parsed.type === 'espaco-conferido') {
+          resultado = parsed as unknown as { sim: EspacoItem[]; nao: EspacoItem[] }
+        }
+        if (parsed.type === 'espaco-progresso') onEvent(parsed as unknown as EspacoEvento)
+      })
+      child.stdout.setEncoding('utf-8')
+      child.stdout.on('data', (chunk: string) => reader.push(chunk))
+      child.stderr.setEncoding('utf-8')
+      child.stderr.on('data', (chunk: string) => process.stderr.write(chunk))
+      child.on('error', () => resolve(null))
+      child.on('close', () => resolve(resultado))
+    })
   }
 
   mergeShots(episodeId: number, shotIds: number[]): Promise<MergeResult | null> {

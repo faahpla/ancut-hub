@@ -7,12 +7,14 @@ import {
   Film,
   FolderOpen,
   FolderSearch,
+  HardDrive,
   Loader2,
   Move,
   Pin,
   PinOff,
   PlayCircle,
   RefreshCw,
+  ScanFace,
   Search,
   Shapes,
   Share2,
@@ -27,9 +29,11 @@ import { cn, episodeLabel } from '@/lib/utils'
 import { useNav } from '@/stores/nav-store'
 import { useResultsStore } from '@/stores/results-store'
 import type { RecentEpisode } from '@shared/types'
+import { AnalyzeMissingDialog, oQueFalta } from './analyze-missing-dialog'
 import { AnimePage } from './anime-page'
 import { Capa, Cobertura } from './capa'
 import { DeleteEpisodeDialog } from './delete-episode-dialog'
+import { FreeSpaceDialog } from './free-space-dialog'
 import { agruparPorAnime, filtrar, pastaDoAnime, todosOsEpisodios, type Anime } from './group-episodes'
 import { ImportCastDialog } from './import-cast-dialog'
 import {
@@ -241,6 +245,10 @@ export function LibraryView({
   const [excluindo, setExcluindo] = useState<{ id: number; rotulo: string } | null>(null)
   /** Episódios na janela de passar pra B-roll. */
   const [paraBroll, setParaBroll] = useState<{ ids: number[]; rotulo: string } | null>(null)
+  /** "Analisar o que falta" de um anime. */
+  const [analisandoFalta, setAnalisandoFalta] = useState<Anime | null>(null)
+  /** Janela de liberar espaço: '' = o acervo todo, ou a pasta de um anime. */
+  const [liberando, setLiberando] = useState<string | null>(null)
   /** Episódios na janela de organizar (tipo, número e pasta). */
   const [organizando, setOrganizando] = useState<RecentEpisode[] | null>(null)
 
@@ -512,6 +520,15 @@ export function LibraryView({
             fixado(menuAnime.anime)
               ? { label: 'Tirar do topo', icon: PinOff, onSelect: () => alternarFixado(menuAnime.anime) }
               : { label: 'Fixar no topo', icon: Pin, onSelect: () => alternarFixado(menuAnime.anime) },
+            ...(oQueFalta(menuAnime.anime).length > 0
+              ? [
+                  {
+                    label: `Analisar o que falta (${oQueFalta(menuAnime.anime).length})…`,
+                    icon: ScanFace,
+                    onSelect: () => setAnalisandoFalta(menuAnime.anime)
+                  }
+                ]
+              : []),
             {
               label: 'Achar quem ficou sem marca',
               icon: UserSearch,
@@ -526,11 +543,41 @@ export function LibraryView({
               ? [{ label: 'Juntar com outra pasta…', icon: Combine, onSelect: () => setJuntando(menuAnime.anime) }]
               : []),
             {
+              label: 'Liberar espaço…',
+              icon: HardDrive,
+              onSelect: () => setLiberando(menuAnime.anime.pasta)
+            },
+            {
               label: 'Abrir a pasta',
               icon: FolderOpen,
               onSelect: () => void window.ancut.shell.reveal(menuAnime.anime.pasta)
             }
           ]}
+        />
+      )}
+
+      {analisandoFalta && (
+        <AnalyzeMissingDialog
+          anime={analisandoFalta}
+          onClose={() => setAnalisandoFalta(null)}
+          onConfirmar={(eps) => {
+            setAnalisandoFalta(null)
+            onDescobrir(eps, 'reconhecer')
+          }}
+        />
+      )}
+
+      {liberando !== null && (
+        <FreeSpaceDialog
+          pasta={liberando || undefined}
+          onClose={() => setLiberando(null)}
+          onMudou={() => void loadRecent()}
+          onAnalisar={(pasta) => {
+            const anime = animes.find((a) => a.pasta.toLowerCase() === pasta.toLowerCase())
+            if (!anime) return
+            setLiberando(null)
+            setAnalisandoFalta(anime)
+          }}
         />
       )}
 
@@ -593,6 +640,8 @@ export function LibraryView({
           onMudarTemporada={setMudandoTemporada}
           onMenu={(x, y, ep, temporada) => setMenu({ x, y, ep, temporada })}
           onDescobrir={onDescobrir}
+          onAnalisarFalta={() => setAnalisandoFalta(aberto)}
+          onLiberar={() => setLiberando(aberto.pasta)}
           onExportar={() => void exportarPersonagens(aberto)}
           onRepescar={() => void repescar(aberto)}
           repescando={repescando === aberto.pasta}
@@ -663,7 +712,7 @@ export function LibraryView({
             value={busca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder="Procurar anime, filme ou série…"
-            className="h-10 w-80 rounded-lg border border-border bg-surface-sunken/80 pl-9 pr-8 text-[13.5px] outline-none placeholder:text-muted-foreground/70 focus:border-primary/60"
+            className="h-10 w-64 rounded-lg border border-border bg-surface-sunken/80 pl-9 pr-8 text-[13.5px] outline-none placeholder:text-muted-foreground/70 focus:border-primary/60"
           />
           {busca && (
             <button
@@ -677,14 +726,23 @@ export function LibraryView({
           )}
         </div>
         <Button
-          variant="ghost"
           className="h-10 gap-1.5"
+          title="Apaga o vídeo original dos episódios que já foram cortados e reconhecidos. Os cortes ficam."
+          onClick={() => setLiberando('')}
+        >
+          <HardDrive />
+          Liberar espaço
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-10"
+          aria-label="Atualizar pastas"
           disabled={religando}
-          title="Procura de novo as pastas dos episódios — pra quando você mudou anime de pasta no Explorer. Nada é movido nem apagado."
+          title="Atualizar pastas: procura de novo as pastas dos episódios — pra quando você mudou anime de pasta no Explorer. Nada é movido nem apagado."
           onClick={() => void atualizarBiblioteca()}
         >
           <RefreshCw className={cn(religando && 'animate-spin')} />
-          Atualizar pastas
         </Button>
         <Button
           variant="ghost"

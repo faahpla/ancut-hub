@@ -5,6 +5,7 @@ import {
   Combine,
   Film,
   FolderOpen,
+  HardDrive,
   Loader2,
   Move,
   ScanFace,
@@ -22,6 +23,7 @@ import { ContextMenu } from '@/components/ui/context-menu'
 import { cn, episodeLabel } from '@/lib/utils'
 import { useNav } from '@/stores/nav-store'
 import type { CharacterEntry, RecentEpisode } from '@shared/types'
+import { oQueFalta } from './analyze-missing-dialog'
 import { todosOsEpisodios, type Anime } from './group-episodes'
 import { Capa, Rosto } from './capa'
 import { BarraFina, quando, SeletorOrdem, TrocaVisao, useLembrado, VISOES, type Visao } from './library-ui'
@@ -65,6 +67,8 @@ export function AnimePage({
   onMudarTemporada,
   onMenu,
   onDescobrir,
+  onAnalisarFalta,
+  onLiberar,
   onExportar,
   onRepescar,
   repescando,
@@ -80,6 +84,10 @@ export function AnimePage({
   onMudarTemporada: (alvo: { ids: number[]; rotulo: string; atual: number; destino?: number }) => void
   onMenu: (x: number, y: number, ep: RecentEpisode, temporada: number) => void
   onDescobrir: (eps: RecentEpisode[], modo?: 'descobrir' | 'reconhecer') => void
+  /** Análise rápida em todo episódio só cortado deste anime. */
+  onAnalisarFalta: () => void
+  /** Apagar os vídeos originais dos episódios prontos deste anime. */
+  onLiberar: () => void
   onExportar: () => void
   onRepescar: () => void
   repescando: boolean
@@ -117,6 +125,7 @@ export function AnimePage({
   const [marcando, setMarcando] = useState(false)
   const [marcados, setMarcados] = useState<Set<number>>(new Set())
   const todos = useMemo(() => todosOsEpisodios(anime), [anime])
+  const nFalta = useMemo(() => oQueFalta(anime).length, [anime])
 
   useEffect(() => {
     const existe =
@@ -215,7 +224,7 @@ export function AnimePage({
             <h1 className="text-[26px] font-bold leading-tight tracking-tight">{anime.nome}</h1>
             <p className="text-[13.5px] text-muted-foreground">
               {resumo.join(' · ')}
-              {gente && gente.length > 0 && ` · ${gente.length} personagens`}
+              {gente && gente.length > 0 && ` · ${gente.length} ${gente.length === 1 ? 'personagem' : 'personagens'}`}
               {anime.titulos.length > 1 && (
                 <span title={anime.titulos.join('\n')}> · {anime.titulos.length} títulos no histórico</span>
               )}
@@ -236,8 +245,20 @@ export function AnimePage({
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {/* Com episódio só cortado, o próximo passo é analisar: o verde é dele. */}
+            {nFalta > 0 && (
+              <Button
+                variant="primary"
+                className="gap-2"
+                onClick={onAnalisarFalta}
+                title="Passa a Análise rápida em todos os episódios que estão só cortados, um depois do outro."
+              >
+                <ScanFace />
+                Analisar o que falta ({nFalta})
+              </Button>
+            )}
             <Button
-              variant="primary"
+              variant={nFalta > 0 ? 'secondary' : 'primary'}
               className="gap-2"
               disabled={ocupado}
               onClick={onRepescar}
@@ -540,6 +561,7 @@ export function AnimePage({
             ...(podeJuntar
               ? [{ label: 'Juntar com outra pasta…', icon: Combine, onSelect: onJuntar }]
               : []),
+            { label: 'Liberar espaço (apagar os vídeos originais)…', icon: HardDrive, onSelect: onLiberar },
             { label: 'Organizar os episódios (tipo, número, pasta)…', icon: Shapes, onSelect: onOrganizar },
             ...(anime.episodios > 0
               ? [

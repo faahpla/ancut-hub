@@ -393,6 +393,51 @@ export interface EpisodeDeletePlan {
   /** Outros episódios do histórico que usam a MESMA pasta. Com algum, a
    *  pasta fica (é deles também) e só esta entrada sai. */
   sharedWith?: number
+  /** O vídeo original ainda está no disco? Ausente com motor antigo. */
+  sourceExists?: boolean
+}
+
+/**
+ * Liberar espaço: um episódio que ainda tem o vídeo original no disco.
+ *
+ * Só `pronto` pode sair — `so-cortado` ainda não tem personagem nenhum,
+ * `falta-corte` tem clipe sumido (o original é a única cópia), e `preso`
+ * mora junto dos cortes ou serve a outro episódio que não terminou.
+ */
+export interface EspacoItem {
+  episodeId: number
+  animeTitle: string
+  season: number
+  episode: number
+  kind: EpisodeKind
+  titulo: string
+  episodeRoot: string
+  /** O vídeo original. */
+  source: string
+  bytes: number
+  shots: number
+  tagged: number
+  estado: 'pronto' | 'so-cortado' | 'falta-corte' | 'preso'
+}
+
+export interface EspacoLevantado {
+  itens: EspacoItem[]
+  /** Os discos onde estão os vídeos, e quanto sobra em cada um. */
+  discos: { nome: string; livre: number; total: number }[]
+}
+
+export interface EspacoLiberado {
+  /** Nada foi feito, e por quê. */
+  erro?: string
+  apagados: number
+  bytes: number
+  /** Os que ficaram, com o motivo. */
+  falhas: { episodeId: number; arquivo: string; motivo: string }[]
+}
+
+export interface EspacoEvento {
+  feitos: number
+  total: number
 }
 
 /**
@@ -1183,6 +1228,11 @@ export interface AnCutBridge {
     characters(termo?: string): Promise<CharacterIndex | null>
     /** Todas as cenas desses personagens, atravessando episódios. */
     characterShots(ids: number[]): Promise<CharacterShot[]>
+    /** Vídeos originais que já podem sair do disco. Não apaga nada. */
+    espaco(): Promise<EspacoLevantado | null>
+    /** Apaga os originais (os cortes ficam). `deVez` pula a Lixeira. */
+    liberarEspaco(episodeIds: number[], deVez: boolean): Promise<EspacoLiberado | null>
+    onEspacoEvento(handler: (event: EspacoEvento) => void): () => void
     /** O que seria apagado. Não apaga nada. */
     deleteEpisodePlan(episodeId: number): Promise<EpisodeDeletePlan | null>
     /** Apaga a pasta de vez e tira o episódio do histórico. Sem volta. */

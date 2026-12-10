@@ -1,10 +1,13 @@
 import { app, dialog, ipcMain, nativeImage, shell } from 'electron'
-import { basename, dirname, join } from 'node:path'
+import { statfs, unlink } from 'node:fs/promises'
+import { basename, dirname, extname, join, parse } from 'node:path'
 import { CH } from '../../shared/channels'
 import type {
   AnalysisRequest,
   AppInfo,
   AppSettings,
+  EspacoLevantado,
+  EspacoLiberado,
   PedidoDownload,
   ReclassifyRequest,
   SceneSearchRequest
@@ -276,6 +279,80 @@ export function registerIpc(
     if (r?.outputDir) allowMediaRoot(r.outputDir)
     return r?.shots ?? []
   })
+
+  // -------------------------------------------------- liberar espaço
+  ipcMain.handle(CH.espacoLevantar, async (): Promise<EspacoLevantado | null> => {
+    const itens = await python.espaco()
+    if (!itens) return null
+    const raizes = [...new Set(itens.map((i) => parse(i.source).root.toUpperCase()))].filter(Boolean)
+    const discos: EspacoLevantado['discos'] = []
+    for (const r of raizes) {
+      try {
+        const s = await statfs(r)
+        discos.push({ nome: r.replace(/[\\/]+$/, ''), livre: s.bavail * s.bsize, total: s.blocks * s.bsize })
+      } catch {
+        /* disco que saiu do lugar: a lista vale sem ele */
+      }
+    }
+    return { itens, discos }
+  })
+
+  /**
+   * Apaga o vídeo ORIGINAL dos episódios escolhidos. Os cortes ficam.
+   *
+   * A tela manda só os números dos episódios: o caminho do que vai ser
+   * apagado sai do motor, que confere tudo de novo na hora (os cortes estão
+   * inteiros? já tem personagem? o vídeo não é de outro episódio?).
+   */
+  ipcMain.handle(
+    CH.espacoLiberar,
+    async (_e, episodeIds: number[], deVez: boolean): Promise<EspacoLiberado> => {
+      const nada = (erro: string): EspacoLiberado => ({ erro, apagados: 0, bytes: 0, falhas: [] })
+      if (python.analisando) return nada('Tem uma análise rodando. Espere ela terminar e tente de novo.')
+      const r = await python.espacoConferir(episodeIds, (ev) => windows.send(CH.espacoEvento, ev))
+      if (!r) return nada('Não consegui conferir os cortes. Nada foi apagado.')
+      // A conferência leva uns segundos: uma análise pode ter começado nela.
+      if (python.analisando) return nada('Uma análise começou agora. Espere ela terminar e tente de novo.')
+
+      const saida: EspacoLiberado = { apagados: 0, bytes: 0, falhas: [] }
+      for (const i of r.nao) {
+        saida.falhas.push({
+          episodeId: i.episodeId,
+          arquivo: basename(i.source),
+          motivo:
+            i.estado === 'falta-corte'
+              ? 'tem corte faltando ou estragado na pasta'
+              : i.estado === 'so-cortado'
+                ? 'ainda não tem personagem'
+                : 'o vídeo é usado por outro episódio'
+        })
+      }
+      const vistos = new Set<string>()
+      for (const i of r.sim) {
+        const chave = i.source.toLowerCase()
+        if (vistos.has(chave)) continue
+        vistos.add(chave)
+        // Última trava: só arquivo de vídeo.
+        if (!VIDEO_EXTS.includes(extname(i.source).slice(1).toLowerCase())) {
+          saida.falhas.push({ episodeId: i.episodeId, arquivo: basename(i.source), motivo: 'não é um vídeo' })
+          continue
+        }
+        try {
+          if (deVez) await unlink(i.source)
+          else await shell.trashItem(i.source)
+          saida.apagados++
+          saida.bytes += i.bytes
+        } catch {
+          saida.falhas.push({
+            episodeId: i.episodeId,
+            arquivo: basename(i.source),
+            motivo: 'está aberto em outro programa (BitTorrent?)'
+          })
+        }
+      }
+      return saida
+    }
+  )
 
   ipcMain.handle(CH.deleteEpisodePlan, async (_e, episodeId: number) =>
     python.deleteEpisodePlan(episodeId)

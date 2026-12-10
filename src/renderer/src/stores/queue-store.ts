@@ -283,7 +283,9 @@ export const useQueueStore = create<QueueState>((set, get) => ({
   adicionarDescoberta: (eps, modo = 'descobrir') => {
     const jaNaFila = new Set(
       get()
-        .itens.filter((i) => i.origemId !== undefined && i.status === 'esperando')
+        .itens.filter(
+          (i) => i.origemId !== undefined && (i.status === 'esperando' || i.status === 'cortando')
+        )
         .map((i) => i.origemId)
     )
     const novos: ItemFila[] = eps
@@ -443,9 +445,8 @@ async function dispararProximo(
       })
       return dispararProximo(set, get)
     }
-    if (!results.sourceExists) {
-      return falhar('O vídeo original não está mais no lugar — sem ele não há rosto pra agrupar.')
-    }
+    // Sem o vídeo original também dá (desde o motor 0.24.9): o reconhecimento
+    // olha os quadros que o corte já guardou na pasta.
     get().editar(proximo.id, { status: 'cortando', erro: undefined })
     useAnalysisStore.getState().begin()
     try {

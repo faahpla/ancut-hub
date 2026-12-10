@@ -133,8 +133,9 @@ export function DeleteEpisodeDialog({
                     Não vai pra Lixeira e não tem como desfazer.
                   </span>{' '}
                   <span className="text-muted-foreground">
-                    O vídeo original não é tocado — dá pra analisar de novo, mas
-                    é recortar tudo outra vez.
+                    {plano.sourceExists === false
+                      ? 'O vídeo original deste episódio já não está no PC: apagando os cortes, pra ter de volta só baixando o episódio outra vez.'
+                      : 'O vídeo original não é tocado — dá pra analisar de novo, mas é recortar tudo outra vez.'}
                   </span>
                 </p>
               </div>

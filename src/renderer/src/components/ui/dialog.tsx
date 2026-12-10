@@ -48,7 +48,7 @@ export function DialogContent({
           // as classes cobrem o caso sem animação, o keyframe cobre o resto
           // (uma anima `transform` inteiro e apagaria a centralização).
           '-translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden',
-          'rounded-xl border border-border bg-surface p-5 shadow-elevated',
+          'rounded-xl border border-border bg-surface p-5 shadow-elevated focus:outline-none',
           'data-[state=open]:animate-dialog-in',
           className
         )}
