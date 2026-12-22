@@ -27,6 +27,7 @@ const bridge: AnCutBridge = {
   analysis: {
     start: (req: AnalysisRequest) => ipcRenderer.invoke(CH.analysisStart, req),
     cancel: () => ipcRenderer.invoke(CH.analysisCancel),
+    adiantar: (videoPath, midia) => ipcRenderer.invoke(CH.analysisAdiantar, videoPath, midia),
     commitDiscovery: (names, removed) =>
       ipcRenderer.invoke(CH.commitDiscovery, names, removed),
     onEvent: (handler: (event: AnalysisEvent) => void) => {
@@ -101,6 +102,15 @@ const bridge: AnCutBridge = {
         ipcRenderer.off(CH.espacoEvento, listener)
       }
     },
+    conferirAcervo: () => ipcRenderer.invoke(CH.acervoConferir),
+    onAcervoEvento: (handler: (event: EspacoEvento) => void) => {
+      const listener = (_e: unknown, payload: EspacoEvento): void => handler(payload)
+      ipcRenderer.on(CH.acervoEvento, listener)
+      return () => {
+        ipcRenderer.off(CH.acervoEvento, listener)
+      }
+    },
+    acertarAcervo: (episodeId: number) => ipcRenderer.invoke(CH.acervoAcertar, episodeId),
     deleteEpisodePlan: (episodeId: number) =>
       ipcRenderer.invoke(CH.deleteEpisodePlan, episodeId),
     deleteEpisodeApply: (episodeId: number) =>

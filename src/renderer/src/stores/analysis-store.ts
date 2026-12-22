@@ -268,7 +268,9 @@ export const useAnalysisStore = create<AnalysisState>((set, get) => ({
           statusText:
             event.kind === 'refs-missing'
               ? 'Análise parada: sem referências suficientes.'
-              : 'Análise parada: anime não encontrado.'
+              : event.kind === 'episode-exists'
+                ? 'Parado: esse episódio já existe, cortado de outro vídeo.'
+                : 'Análise parada: anime não encontrado.'
         })
         return
 

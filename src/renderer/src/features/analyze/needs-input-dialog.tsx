@@ -1,4 +1,4 @@
-import { FolderOpen, Wand2 } from 'lucide-react'
+import { FolderOpen, Replace, Wand2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import type { NeedsInputEvent } from '@shared/types'
@@ -7,19 +7,51 @@ import type { NeedsInputEvent } from '@shared/types'
  * Pipeline parou e precisa de uma decisão.
  *
  * No Qt eram QMessageBox abertos de dentro do worker; aqui o backend emite
- * um evento e a interface decide. Os dois casos têm a mesma saída prática:
- * o Modo Descoberta, que constrói o banco a partir do próprio episódio.
+ * um evento e a interface decide. Os dois casos de elenco têm a mesma saída
+ * prática: o Modo Descoberta, que constrói o banco a partir do próprio
+ * episódio. O terceiro é o número: já existe esse episódio, de outro vídeo.
  */
 export function NeedsInputDialog({
   event,
   onDismiss,
-  onDiscovery
+  onDiscovery,
+  onReplace
 }: {
   event: (NeedsInputEvent & { refsDir?: string }) | null
   onDismiss: () => void
   onDiscovery: () => void
+  /** Gravar por cima do episódio que já existe. */
+  onReplace: () => void
 }): JSX.Element | null {
   if (!event) return null
+
+  if (event.kind === 'episode-exists') {
+    return (
+      <Dialog open onOpenChange={(v) => !v && onDismiss()}>
+        <DialogContent
+          title="Esse episódio já existe"
+          description={event.message}
+          onClose={onDismiss}
+          footer={
+            <>
+              <Button variant="danger" className="gap-1.5" onClick={onReplace}>
+                <Replace />
+                Gravar por cima
+              </Button>
+              <Button variant="primary" onClick={onDismiss}>
+                Corrigir o número
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            Nada foi mexido. Se o número está errado, feche e acerte a temporada e o episódio no
+            formulário. Gravar por cima troca os cortes e os personagens do episódio que está lá.
+          </p>
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   const refsMissing = event.kind === 'refs-missing'
   const title = refsMissing

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAnalysisStore } from '@/stores/analysis-store'
-import { useQueueStore } from '@/stores/queue-store'
+import { useQueueStore, type ParaRefazer } from '@/stores/queue-store'
 import { useReforcoStore } from '@/stores/reforco-store'
 import { useResultsStore } from '@/stores/results-store'
 import { episodeLabel } from '@/lib/utils'
@@ -41,7 +41,22 @@ export default function App(): JSX.Element {
   // e cancelava a assinatura: todo evento seguinte se perdia — inclusive o
   // `done`, e aí a análise terminava sem levar ninguém a lugar nenhum. A App
   // nunca desmonta, então o stream sobrevive à navegação.
-  useEffect(() => window.ancut.analysis.onEvent(apply), [apply])
+  //
+  // Pergunta do motor no meio da FILA não vira janela: quem mostra é a linha
+  // do episódio, com o que dá pra fazer. A janela é do formulário — os botões
+  // dela rodariam outro vídeo, e fechá-la cancelava o próximo episódio, que
+  // já estava andando.
+  useEffect(
+    () =>
+      window.ancut.analysis.onEvent((ev) =>
+        apply(
+          ev.type === 'needs-input' && useQueueStore.getState().rodando
+            ? { type: 'failed', message: ev.message }
+            : ev
+        )
+      ),
+    [apply]
+  )
 
   // A fila escuta o MESMO stream, por conta própria. Ela só se interessa
   // pelos eventos terminais (done/failed/cancelled), que é quando precisa
@@ -113,6 +128,15 @@ export default function App(): JSX.Element {
     ir('novo')
   }
 
+  /** Os do "Conferir" que precisam ser cortados de novo: mesma regra acima. */
+  const refazerEmSequencia = (eps: ParaRefazer[]): void => {
+    const fila = useQueueStore.getState()
+    fila.adicionarRefazer(eps)
+    const avulsa = useAnalysisStore.getState().status === 'running' && !fila.rodando
+    if (!avulsa) void fila.iniciar()
+    ir('novo')
+  }
+
   const abrirEpisodio = (episodeId: number, origem: string): void => {
     // Da fila o episódio acabou de ser analisado: relê, mesmo se estava aberto.
     void openEpisode(episodeId, { recarregar: origem === 'fila' })
@@ -149,6 +173,7 @@ export default function App(): JSX.Element {
             <LibraryView
               onOpen={(id) => abrirEpisodio(id, 'biblioteca')}
               onDescobrir={descobrirEmSequencia}
+              onRefazer={refazerEmSequencia}
             />
           ) : pagina === 'personagens' ? (
             <CharactersView />

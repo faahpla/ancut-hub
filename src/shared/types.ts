@@ -75,6 +75,11 @@ export interface AnalysisRequest {
   /** Que par de modelos olha o rosto. Ver `MediaKind`. */
   mediaKind: MediaKind
   renderExportMode: RenderExportMode
+  /**
+   * A pessoa mandou gravar por cima de um episódio que já existe e veio de
+   * outro vídeo. Sem isto o motor para e avisa (`episode-exists`).
+   */
+  replaceExisting?: boolean
   /** B-roll: o título do vídeo (vira o nome da pasta) e o link de onde veio.
    *  Com `kind: 'BROLL'` e `episode: 0`, o motor escolhe o número livre. */
   titulo?: string
@@ -187,7 +192,7 @@ export interface NeedsInputEvent {
   type: 'needs-input'
   /** Correlaciona a resposta com o pedido. */
   requestId: string
-  kind: 'refs-missing' | 'anime-not-found' | 'discovery-groups'
+  kind: 'refs-missing' | 'anime-not-found' | 'discovery-groups' | 'episode-exists'
   message: string
   payload?: unknown
 }
@@ -417,7 +422,8 @@ export interface EspacoItem {
   bytes: number
   shots: number
   tagged: number
-  estado: 'pronto' | 'so-cortado' | 'falta-corte' | 'preso'
+  /** `trocado`: os clipes da pasta são de outro corte (motor 0.25). */
+  estado: 'pronto' | 'so-cortado' | 'falta-corte' | 'trocado' | 'preso'
 }
 
 export interface EspacoLevantado {
@@ -438,6 +444,41 @@ export interface EspacoLiberado {
 export interface EspacoEvento {
   feitos: number
   total: number
+}
+
+/**
+ * Conferir acervo: um episódio cujos clipes não são os que o histórico diz.
+ *
+ * `acao` é o conserto que cabe, conforme o que sobrou no disco:
+ * - `recortar`: o vídeo original existe, a fila corta de novo;
+ * - `renumerar`: idem, no número que o nome do arquivo diz (`certo`);
+ * - `sobra`: o número certo já existe, este pode ser apagado;
+ * - `acertar-tempos`: sem o original, o histórico é que se ajusta aos clipes;
+ * - `nada`: clipe que não abre e não tem de onde refazer.
+ */
+export interface AcervoItem {
+  episodeId: number
+  animeTitle: string
+  season: number
+  episode: number
+  kind: EpisodeKind
+  titulo: string
+  episodeRoot: string
+  source: string
+  sourceExists: boolean
+  shots: number
+  tagged: number
+  trocados: number
+  estragados: number
+  acao: 'recortar' | 'renumerar' | 'sobra' | 'acertar-tempos' | 'nada'
+  certo: { season: number; episode: number } | null
+}
+
+export interface AcervoAcertado {
+  ok: boolean
+  message?: string
+  acertadas?: number
+  novas?: number
 }
 
 /**
@@ -1120,6 +1161,11 @@ export interface AnCutBridge {
     start(req: AnalysisRequest): Promise<{ runId: string }>
     cancel(): Promise<void>
     /**
+     * Acha os cortes do próximo vídeo da fila enquanto o atual roda. Sem
+     * resposta: a análise dele usa se estiver pronto, espera se está no meio.
+     */
+    adiantar(videoPath: string, midia: MediaKind): Promise<void>
+    /**
      * Fecha o Modo Descoberta com os nomes dados. `names` mapeia a chave do
      * grupo pro nome (vazio = ignorar o grupo); `removed` lista os índices de
      * recorte que o usuário tirou por não serem daquele personagem.
@@ -1233,6 +1279,11 @@ export interface AnCutBridge {
     /** Apaga os originais (os cortes ficam). `deVez` pula a Lixeira. */
     liberarEspaco(episodeIds: number[], deVez: boolean): Promise<EspacoLiberado | null>
     onEspacoEvento(handler: (event: EspacoEvento) => void): () => void
+    /** Procura episódio com clipe de outro corte. Só lê. null = falhou. */
+    conferirAcervo(): Promise<AcervoItem[] | null>
+    onAcervoEvento(handler: (event: EspacoEvento) => void): () => void
+    /** Conserta um episódio sem o vídeo original (só o histórico muda). */
+    acertarAcervo(episodeId: number): Promise<AcervoAcertado | null>
     /** O que seria apagado. Não apaga nada. */
     deleteEpisodePlan(episodeId: number): Promise<EpisodeDeletePlan | null>
     /** Apaga a pasta de vez e tira o episódio do histórico. Sem volta. */

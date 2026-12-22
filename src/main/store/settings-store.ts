@@ -22,10 +22,14 @@ import type {
  * acontece aqui e em nenhum outro lugar.
  */
 
+/**
+ * `ANCUT_DADOS` troca a pasta de dados inteira, como no motor. Sem isto, o
+ * app aberto num teste lia o acervo de mentira e gravava na pasta de saída de
+ * verdade.
+ */
 const CONFIG_PATH = join(
-  process.env['LOCALAPPDATA'] ?? join(homedir(), 'AppData', 'Local'),
-  'CorteCenas',
-  'CorteCenas',
+  process.env['ANCUT_DADOS']?.trim() ||
+    join(process.env['LOCALAPPDATA'] ?? join(homedir(), 'AppData', 'Local'), 'CorteCenas', 'CorteCenas'),
   'config.json'
 )
 

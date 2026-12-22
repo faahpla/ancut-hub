@@ -18,6 +18,7 @@ import {
   Search,
   Shapes,
   Share2,
+  ShieldCheck,
   Trash2,
   UserSearch,
   X
@@ -27,9 +28,11 @@ import { Button } from '@/components/ui/button'
 import { ContextMenu } from '@/components/ui/context-menu'
 import { cn, episodeLabel } from '@/lib/utils'
 import { useNav } from '@/stores/nav-store'
+import type { ParaRefazer } from '@/stores/queue-store'
 import { useResultsStore } from '@/stores/results-store'
 import type { RecentEpisode } from '@shared/types'
-import { AnalyzeMissingDialog, oQueFalta } from './analyze-missing-dialog'
+import { AcervoDialog } from './acervo-dialog'
+import { AnalyzeAllDialog, AnalyzeMissingDialog, oQueFalta } from './analyze-missing-dialog'
 import { AnimePage } from './anime-page'
 import { Capa, Cobertura } from './capa'
 import { DeleteEpisodeDialog } from './delete-episode-dialog'
@@ -80,11 +83,14 @@ type Ordem = (typeof ORDENS)[number][0]
  */
 export function LibraryView({
   onOpen,
-  onDescobrir
+  onDescobrir,
+  onRefazer
 }: {
   onOpen: (episodeId: number) => void
   /** Episódios marcados pra identificar em sequência, no Modo Descoberta. */
   onDescobrir: (eps: RecentEpisode[], modo?: 'descobrir' | 'reconhecer') => void
+  /** Episódios com clipe trocado: cortar de novo pela fila. */
+  onRefazer: (eps: ParaRefazer[]) => void
 }): JSX.Element {
   const {
     recent,
@@ -249,6 +255,10 @@ export function LibraryView({
   const [analisandoFalta, setAnalisandoFalta] = useState<Anime | null>(null)
   /** Janela de liberar espaço: '' = o acervo todo, ou a pasta de um anime. */
   const [liberando, setLiberando] = useState<string | null>(null)
+  /** "Conferir": procurar episódio com clipe de outro corte. */
+  const [conferindo, setConferindo] = useState(false)
+  /** "Analisar o que falta" da Biblioteca toda. */
+  const [analisandoTudo, setAnalisandoTudo] = useState(false)
   /** Episódios na janela de organizar (tipo, número e pasta). */
   const [organizando, setOrganizando] = useState<RecentEpisode[] | null>(null)
 
@@ -286,6 +296,10 @@ export function LibraryView({
   )
   const resto = useMemo(() => visiveis.filter((a) => !fixados.includes(a.pasta.toLowerCase())), [visiveis, fixados])
   const nFilmes = animes.filter((a) => a.filme).length
+  const nFalta = useMemo(
+    () => animes.filter((a) => !a.filme).reduce((s, a) => s + oQueFalta(a).length, 0),
+    [animes]
+  )
   const aberto = animePasta ? animes.find((a) => a.pasta === animePasta) ?? null : null
 
   // Só engole a tela na PRIMEIRA carga. Nas outras a lista que já está aqui
@@ -567,6 +581,32 @@ export function LibraryView({
         />
       )}
 
+      {analisandoTudo && (
+        <AnalyzeAllDialog
+          animes={animes}
+          onClose={() => setAnalisandoTudo(false)}
+          onConfirmar={(eps) => {
+            setAnalisandoTudo(false)
+            onDescobrir(eps, 'reconhecer')
+          }}
+        />
+      )}
+
+      {conferindo && (
+        <AcervoDialog
+          onClose={() => setConferindo(false)}
+          onMudou={() => void loadRecent()}
+          onRefazer={(eps) => {
+            setConferindo(false)
+            onRefazer(eps)
+          }}
+          onApagar={(id, rotulo) => {
+            setConferindo(false)
+            setExcluindo({ id, rotulo })
+          }}
+        />
+      )}
+
       {liberando !== null && (
         <FreeSpaceDialog
           pasta={liberando || undefined}
@@ -725,6 +765,19 @@ export function LibraryView({
             </button>
           )}
         </div>
+        {nFalta > 0 && (
+          <Button
+            className="h-10 gap-1.5"
+            title="Passa pela Análise rápida os episódios que estão só cortados, de todos os animes. Você escolhe quais."
+            onClick={() => setAnalisandoTudo(true)}
+          >
+            <ScanFace />
+            Analisar o que falta
+            <span className="rounded bg-primary/15 px-1.5 py-px text-[11px] font-semibold tabular-nums text-primary">
+              {nFalta}
+            </span>
+          </Button>
+        )}
         <Button
           className="h-10 gap-1.5"
           title="Apaga o vídeo original dos episódios que já foram cortados e reconhecidos. Os cortes ficam."
@@ -732,6 +785,15 @@ export function LibraryView({
         >
           <HardDrive />
           Liberar espaço
+        </Button>
+        <Button
+          variant="ghost"
+          className="h-10 gap-1.5"
+          title="Vê se os clipes de cada episódio são mesmo os dele, e conserta os que não forem. Leva perto de um minuto."
+          onClick={() => setConferindo(true)}
+        >
+          <ShieldCheck />
+          Conferir
         </Button>
         <Button
           variant="ghost"

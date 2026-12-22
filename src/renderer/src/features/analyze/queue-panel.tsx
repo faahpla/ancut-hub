@@ -6,6 +6,7 @@ import {
   FilePlus2,
   Loader2,
   Play,
+  Replace,
   ScanFace,
   Square,
   SkipForward,
@@ -17,7 +18,7 @@ import { useState, type DragEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Panel } from '@/components/ui/panel'
 import { cn, episodeLabel } from '@/lib/utils'
-import { useQueueStore, type ItemFila, type ModoItem, type StatusItem } from '@/stores/queue-store'
+import { useQueueStore, vagaDe, type ItemFila, type ModoItem, type StatusItem } from '@/stores/queue-store'
 
 /** O que a fila faz com cada episódio. Escolhido uma vez pra leva toda. */
 const MODOS: { valor: ModoItem; rotulo: string; explica: string }[] = [
@@ -65,7 +66,8 @@ export function QueuePanel({
     modoNovos,
     setModoNovos,
     descobertaSozinha,
-    setDescobertaSozinha
+    setDescobertaSozinha,
+    tentarDeNovo
   } = useQueueStore()
   const [dragging, setDragging] = useState(false)
 
@@ -87,6 +89,18 @@ export function QueuePanel({
   const esperando = itens.filter((i) => i.status === 'esperando').length
   const prontos = itens.filter((i) => i.status === 'pronto' || i.status === 'pulado').length
   const falhos = itens.filter((i) => i.status === 'falhou').length
+
+  // Dois vídeos lidos como o mesmo episódio: o segundo ia parar na pasta do
+  // primeiro. Avisa antes de rodar, com o número à mão pra corrigir.
+  const vagas = new Map<string, number>()
+  for (const i of itens) {
+    const v = i.status === 'esperando' ? vagaDe(i) : null
+    if (v) vagas.set(v, (vagas.get(v) ?? 0) + 1)
+  }
+  const repetido = (i: ItemFila): boolean => {
+    const v = i.status === 'esperando' ? vagaDe(i) : null
+    return v !== null && (vagas.get(v) ?? 0) > 1
+  }
 
   // Sem número de passo de propósito: 1, 2 e 3 são o caminho de UM episódio,
   // e a fila é o caminho paralelo. Numerá-la sugeriria que ela vem depois do
@@ -194,6 +208,8 @@ export function QueuePanel({
                 <Linha
                   key={i.id}
                   item={i}
+                  repetido={repetido(i)}
+                  onTentar={(patch) => tentarDeNovo(i.id, patch)}
                   podeRemover={!rodando || (i.status !== 'cortando' && i.status !== 'baixando')}
                   onRemover={() => remover(i.id)}
                   onVerResultado={onVerResultado}
@@ -221,6 +237,7 @@ export function QueuePanel({
 /** O botão diz o que vai acontecer, que depende do que está esperando. */
 function rotuloComecar(esperando: ItemFila[]): string {
   const n = esperando.length
+  if (n === 0) return 'Começar fila'
   const eps = n === 1 ? 'episódio' : 'episódios'
   const descobrir = esperando.filter((i) => i.modo === 'descobrir').length
   const rapida = esperando.filter((i) => i.modo === 'reconhecer').length
@@ -250,13 +267,56 @@ function Icone({ status }: { status: StatusItem }): JSX.Element {
   return <Clock className="size-3.5" />
 }
 
+/**
+ * Temporada e episódio pra corrigir ali mesmo, na linha da fila. Só vale
+ * quando ela aperta: mudar a cada tecla faria "12" passar por "1".
+ */
+function AcertarNumero({
+  item,
+  onAcertar
+}: {
+  item: ItemFila
+  onAcertar: (patch: Partial<ItemFila>) => void
+}): JSX.Element {
+  const [t, setT] = useState(String(item.season))
+  const [e, setE] = useState(String(item.episode))
+  const temporada = Number.parseInt(t, 10)
+  const episodio = Number.parseInt(e, 10)
+  const mudou = temporada !== item.season || episodio !== item.episode
+  const vale = mudou && temporada >= 0 && episodio >= 1
+  const campo =
+    'h-6 w-12 rounded border border-border bg-surface-sunken px-1.5 text-[12px] tabular-nums text-foreground outline-none focus:border-primary/60'
+  return (
+    <form
+      className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground"
+      onSubmit={(ev) => {
+        ev.preventDefault()
+        if (vale) onAcertar({ season: temporada, episode: episodio })
+      }}
+    >
+      Temporada
+      <input aria-label="Temporada" inputMode="numeric" value={t} onChange={(ev) => setT(ev.target.value)} className={campo} />
+      episódio
+      <input aria-label="Episódio" inputMode="numeric" value={e} onChange={(ev) => setE(ev.target.value)} className={campo} />
+      <Button type="submit" size="sm" variant="secondary" className="h-6 px-2 text-[11.5px]" disabled={!vale}>
+        Acertar
+      </Button>
+    </form>
+  )
+}
+
 function Linha({
   item,
+  repetido,
+  onTentar,
   podeRemover,
   onRemover,
   onVerResultado
 }: {
   item: ItemFila
+  /** Outro vídeo da fila vai pro mesmo episódio. */
+  repetido: boolean
+  onTentar: (patch: Partial<ItemFila>) => void
   podeRemover: boolean
   onRemover: () => void
   onVerResultado: (episodeId: number) => void
@@ -311,14 +371,38 @@ function Linha({
             </span>
           </span>
         )}
+        {repetido && (
+          <span className="block text-[11.5px] text-warning">
+            Dois vídeos da fila estão com esse mesmo número. Este é o “{item.nomeArquivo}”:
+          </span>
+        )}
         {item.erro && (
           <span
+            title={item.erro}
             className={cn(
-              'block truncate text-[11.5px]',
+              'block text-[11.5px]',
+              !item.conflito && 'truncate',
               item.status === 'pulado' ? 'text-muted-foreground' : 'text-warning'
             )}
           >
             {item.erro}
+          </span>
+        )}
+        {(repetido || item.conflito) && (
+          <span className="mt-1 flex flex-wrap items-center gap-2">
+            <AcertarNumero key={`${item.season}-${item.episode}`} item={item} onAcertar={onTentar} />
+            {item.conflito && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 gap-1 px-2 text-[11.5px]"
+                title="Troca os cortes e os personagens do episódio que já existe por este vídeo"
+                onClick={() => onTentar({ porCima: true })}
+              >
+                <Replace />
+                Gravar por cima
+              </Button>
+            )}
           </span>
         )}
         {item.nota && (

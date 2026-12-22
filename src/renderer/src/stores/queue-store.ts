@@ -109,6 +109,34 @@ export interface ItemFila {
    */
   midia?: MediaKind
   saida?: string
+  /** O motor parou porque esse episódio já existe, cortado de outro vídeo. */
+  conflito?: boolean
+  /** Ela viu o aviso e mandou gravar por cima. */
+  porCima?: boolean
+  /**
+   * Da Biblioteca, pra cortar DE NOVO (Conferir acervo): sem somar com o que
+   * estava marcado, que era dos clipes errados.
+   */
+  refazer?: boolean
+}
+
+/** Um episódio que o Conferir acervo manda cortar de novo. */
+export interface ParaRefazer {
+  episodeId: number
+  anime: string
+  season: number
+  episode: number
+  kind: EpisodeKind
+  /** Tinha personagem marcado: reconhece junto. */
+  reconhecer: boolean
+  /** O nome do arquivo diz outro número: corta como episódio novo. */
+  novo?: { videoPath: string; pastaAnime: string; saida: string; midia: MediaKind }
+}
+
+/** Dois itens com a mesma chave vão pra mesma pasta. null = não se aplica. */
+export function vagaDe(i: ItemFila): string | null {
+  if (i.origemId !== undefined || i.kind === 'BROLL' || i.link) return null
+  return [i.anime.trim().toLowerCase(), i.season, i.episode, i.kind, (i.saida ?? '').toLowerCase()].join('|')
 }
 
 interface QueueState {
@@ -147,6 +175,10 @@ interface QueueState {
   ) => void
   /** Episódios já cortados, pra identificar um depois do outro. */
   adicionarDescoberta: (eps: RecentEpisode[], modo?: 'descobrir' | 'reconhecer') => void
+  /** Episódios com clipe trocado: cortar de novo. */
+  adicionarRefazer: (eps: ParaRefazer[]) => void
+  /** Acertou o número, ou mandou gravar por cima: volta a esperar a vez. */
+  tentarDeNovo: (id: string, patch: Partial<ItemFila>) => void
   remover: (id: string) => void
   limparProntos: () => void
   limparTudo: () => void
@@ -307,6 +339,33 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     set({ itens: [...get().itens, ...novos] })
   },
 
+  adicionarRefazer: (eps) => {
+    // Só o que ainda vai rodar conta como repetido: o que falhou pode voltar.
+    const naVez = get().itens.filter((i) => i.status === 'esperando' || i.status === 'cortando')
+    const ja = new Set(naVez.map((i) => i.origemId))
+    const videos = new Set(naVez.map((i) => i.videoPath).filter(Boolean))
+    const novos: ItemFila[] = eps
+      .filter((e) => (e.novo ? !videos.has(e.novo.videoPath) : !ja.has(e.episodeId)))
+      .map((e) => ({
+        id: `f${++contador}`,
+        modo: e.reconhecer ? 'reconhecer' : 'cortar',
+        anime: e.anime,
+        season: e.season,
+        episode: e.episode,
+        kind: e.kind,
+        status: 'esperando',
+        ...(e.novo
+          ? { ...e.novo, nomeArquivo: nomeDe(e.novo.videoPath) }
+          : { videoPath: '', nomeArquivo: '', origemId: e.episodeId, refazer: true })
+      }))
+    set({ itens: [...get().itens, ...novos] })
+  },
+
+  tentarDeNovo: (id, patch) => {
+    get().editar(id, { status: 'esperando', erro: undefined, conflito: undefined, ...patch })
+    // Com a fila andando, o "próximo" é escolhido quando o atual acaba.
+  },
+
   remover: (id) => set({ itens: get().itens.filter((i) => i.id !== id) }),
 
   limparProntos: () =>
@@ -326,6 +385,7 @@ export const useQueueStore = create<QueueState>((set, get) => ({
 
   parar: () => {
     set({ rodando: false })
+    adiantando = ''
     // Volta o que estava rodando pra "esperando": cancelar não é falhar, e
     // os clipes já feitos ficam em cache — recomeçar sai do ponto em que
     // parou, não do zero.
@@ -345,6 +405,13 @@ export const useQueueStore = create<QueueState>((set, get) => ({
     if (!get().rodando) return
     const atual = get().itens.find((i) => i.status === 'cortando')
     if (!atual) return
+
+    // O atual já passou da busca de cortes: o processador está livre pra
+    // achar os do próximo.
+    if (event.type === 'stage' && event.stage === 'cut_shots') {
+      adiantarProximo(get)
+      return
+    }
 
     if (event.type === 'done') {
       get().editar(atual.id, {
@@ -383,7 +450,12 @@ export const useQueueStore = create<QueueState>((set, get) => ({
             ? ' — o app ainda não conhece ninguém deste anime: rode este episódio no Modo Descoberta e batize.'
             : ' — rode este episódio no Modo Descoberta: os nomes que você der ficam valendo pros próximos.'
           : ''
-      get().editar(atual.id, { status: 'falhou', erro: `${event.message}${dica}` })
+      const conflito = event.type === 'needs-input' && event.kind === 'episode-exists'
+      get().editar(atual.id, {
+        status: 'falhou',
+        conflito,
+        erro: conflito ? event.message : `${event.message}${dica}`
+      })
       void dispararProximo(set, get)
       return
     }
@@ -453,7 +525,13 @@ async function dispararProximo(
       // Análise rápida em cima do que já existe SOMA: a curadoria à mão e
       // os favoritos daquele episódio continuam.
       const pedido = pedidoDeIdentificacao(results, ep, descobrir)
-      await window.ancut.analysis.start(descobrir ? pedido : { ...pedido, mergePrevious: true })
+      await window.ancut.analysis.start(
+        proximo.refazer
+          ? { ...pedido, cutOnly: proximo.modo === 'cortar' }
+          : descobrir
+            ? pedido
+            : { ...pedido, mergePrevious: true }
+      )
     } catch (e) {
       return falhar(e instanceof Error ? e.message : 'Falha ao iniciar a identificação.')
     }
@@ -547,7 +625,8 @@ async function dispararProximo(
       mediaKind: proximo.midia ?? ep.mediaKind,
       renderExportMode: ep.renderExportMode,
       titulo: proximo.titulo,
-      origem: proximo.origem
+      origem: proximo.origem,
+      replaceExisting: proximo.porCima
     })
   } catch (e) {
     // O start falha antes de o motor subir (motor não encontrado): nenhum
@@ -555,6 +634,21 @@ async function dispararProximo(
     // ficaria parada pra sempre.
     return falhar(e instanceof Error ? e.message : 'Falha ao iniciar o corte.')
   }
+}
+
+/**
+ * Pede os cortes do próximo vídeo enquanto o atual ainda roda.
+ *
+ * Só vídeo do disco: o da Biblioteca já foi cortado, e o de link ainda não
+ * foi baixado. Chamado a cada notícia do corte — o main ignora a repetição.
+ */
+let adiantando = ''
+function adiantarProximo(get: () => QueueState): void {
+  const proximo = get().itens.find((i) => i.status === 'esperando')
+  if (!proximo || !proximo.videoPath || proximo.videoPath === adiantando) return
+  adiantando = proximo.videoPath
+  const midia = proximo.midia ?? useEpisodeStore.getState().mediaKind
+  void window.ancut.analysis.adiantar(proximo.videoPath, midia).catch(() => undefined)
 }
 
 let ouvindo = false

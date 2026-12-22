@@ -12,6 +12,8 @@ export const CH = {
   analysisStart: 'analysis:start',
   /** Renderer → main: cancelamento cooperativo do run atual. */
   analysisCancel: 'analysis:cancel',
+  /** Renderer → main: acha os cortes do próximo da fila por trás. */
+  analysisAdiantar: 'analysis:adiantar',
   /** Fecha o Modo Descoberta com os nomes dados pelo usuário. */
   commitDiscovery: 'analysis:commit-discovery',
   /** Main → renderer: stream de eventos do pipeline Python. */
@@ -119,6 +121,12 @@ export const CH = {
   espacoLiberar: 'results:espaco-liberar',
   /** Main → renderer: progresso da conferência dos cortes. */
   espacoEvento: 'results:espaco-evento',
+  /** Procura episódio com clipe de outro corte. Não muda nada. */
+  acervoConferir: 'results:acervo-conferir',
+  /** Main → renderer: progresso da conferência do acervo. */
+  acervoEvento: 'results:acervo-evento',
+  /** Sem o vídeo original: o histórico passa a contar o que os clipes são. */
+  acervoAcertar: 'results:acervo-acertar',
   /** Manda a pasta pra Lixeira do Windows e tira do histórico. */
   deleteEpisodeApply: 'results:delete-episode-apply',
 

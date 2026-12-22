@@ -3,11 +3,13 @@ import { statfs, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join, parse } from 'node:path'
 import { CH } from '../../shared/channels'
 import type {
+  AcervoAcertado,
   AnalysisRequest,
   AppInfo,
   AppSettings,
   EspacoLevantado,
   EspacoLiberado,
+  MediaKind,
   PedidoDownload,
   ReclassifyRequest,
   SceneSearchRequest
@@ -322,9 +324,11 @@ export function registerIpc(
           motivo:
             i.estado === 'falta-corte'
               ? 'tem corte faltando ou estragado na pasta'
-              : i.estado === 'so-cortado'
-                ? 'ainda não tem personagem'
-                : 'o vídeo é usado por outro episódio'
+              : i.estado === 'trocado'
+                ? 'os clipes da pasta são de outro corte — use o Conferir, na Biblioteca'
+                : i.estado === 'so-cortado'
+                  ? 'ainda não tem personagem'
+                  : 'o vídeo é usado por outro episódio'
         })
       }
       const vistos = new Set<string>()
@@ -353,6 +357,17 @@ export function registerIpc(
       return saida
     }
   )
+
+  // -------------------------------------------------- conferir acervo
+  ipcMain.handle(CH.acervoConferir, async () =>
+    python.acervoConferir((ev) => windows.send(CH.acervoEvento, ev))
+  )
+  ipcMain.handle(CH.acervoAcertar, async (_e, episodeId: number): Promise<AcervoAcertado | null> => {
+    if (python.analisando) {
+      return { ok: false, message: 'Tem uma análise rodando. Espere ela terminar e tente de novo.' }
+    }
+    return python.acervoAcertar(episodeId)
+  })
 
   ipcMain.handle(CH.deleteEpisodePlan, async (_e, episodeId: number) =>
     python.deleteEpisodePlan(episodeId)
@@ -501,6 +516,10 @@ export function registerIpc(
       return { runId: await python.start({ ...req, skipChapters }) }
     }
   )
+
+  ipcMain.handle(CH.analysisAdiantar, async (_e, videoPath: string, midia: MediaKind): Promise<void> => {
+    python.adiantar(videoPath, midia)
+  })
 
   ipcMain.handle(CH.analysisCancel, async (): Promise<void> => {
     python.cancel()

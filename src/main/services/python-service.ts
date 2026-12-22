@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { app } from 'electron'
@@ -17,6 +17,9 @@ import type {
   EpisodeDeletePlan,
   EspacoEvento,
   EspacoItem,
+  AcervoAcertado,
+  AcervoItem,
+  MediaKind,
   FavToggle,
   TagShot,
   RemoveCharacter,
@@ -172,6 +175,9 @@ function toWireRequest(req: AnalysisRequest): Record<string, unknown> {
     discovery: req.discovery,
     cutOnly: req.cutOnly,
     mergePrevious: req.mergePrevious,
+    // O motor só confere quando pedem: o Dangai usa o mesmo motor e faz a
+    // pergunta dele antes.
+    checkExisting: !req.replaceExisting,
     skipCreditShots: req.skipCreditShots,
     skipChapters: req.skipChapters ?? true,
     useDanbooru: req.useDanbooru,
@@ -590,16 +596,50 @@ export class PythonService {
     episodeIds: number[],
     onEvent: (event: EspacoEvento) => void
   ): Promise<{ sim: EspacoItem[]; nao: EspacoItem[] } | null> {
+    if (episodeIds.length === 0) return Promise.resolve(null)
+    return this.rodarComProgresso(
+      ['espaco-conferir', episodeIds.map((i) => String(Math.trunc(i))).join(',')],
+      'espaco-conferido',
+      'espaco-progresso',
+      onEvent
+    )
+  }
+
+  /** Abre o cabeçalho de todo clipe do acervo (100 mil em ~1 min). Só lê. */
+  async acervoConferir(onEvent: (event: EspacoEvento) => void): Promise<AcervoItem[] | null> {
+    const r = await this.rodarComProgresso<{ itens: AcervoItem[] }>(
+      ['acervo-conferir'],
+      'acervo',
+      'acervo-progresso',
+      onEvent
+    )
+    return r?.itens ?? null
+  }
+
+  acervoAcertar(episodeId: number): Promise<AcervoAcertado | null> {
+    return this.runOneShot<AcervoAcertado>(['acervo-acertar', String(Math.trunc(episodeId))], 'acervo-acertado')
+  }
+
+  /**
+   * Um modo do motor que leva minutos: sem timeout, contando o progresso.
+   * Devolve o evento `final`, ou null se o processo acabou sem ele.
+   */
+  private rodarComProgresso<T>(
+    args: string[],
+    final: string,
+    progresso: string,
+    onEvent: (event: EspacoEvento) => void
+  ): Promise<T | null> {
     const backend = resolveBackend()
-    if (!backend || episodeIds.length === 0) return Promise.resolve(null)
+    if (!backend) return Promise.resolve(null)
 
     return new Promise((resolve) => {
-      let resultado: { sim: EspacoItem[]; nao: EspacoItem[] } | null = null
-      const child = spawn(
-        backend.cmd,
-        [...backend.args, 'espaco-conferir', episodeIds.map((i) => String(Math.trunc(i))).join(',')],
-        { cwd: backend.cwd, windowsHide: true, env: ENGINE_ENV }
-      )
+      let resultado: T | null = null
+      const child = spawn(backend.cmd, [...backend.args, ...args], {
+        cwd: backend.cwd,
+        windowsHide: true,
+        env: ENGINE_ENV
+      })
       const reader = new LineReader((line) => {
         let parsed: { type?: string }
         try {
@@ -607,10 +647,8 @@ export class PythonService {
         } catch {
           return
         }
-        if (parsed.type === 'espaco-conferido') {
-          resultado = parsed as unknown as { sim: EspacoItem[]; nao: EspacoItem[] }
-        }
-        if (parsed.type === 'espaco-progresso') onEvent(parsed as unknown as EspacoEvento)
+        if (parsed.type === final) resultado = parsed as unknown as T
+        if (parsed.type === progresso) onEvent(parsed as unknown as EspacoEvento)
       })
       child.stdout.setEncoding('utf-8')
       child.stdout.on('data', (chunk: string) => reader.push(chunk))
@@ -883,12 +921,51 @@ export class PythonService {
     return runId
   }
 
+  /** O processo que acha os cortes do próximo da fila, e de que vídeo. */
+  private adiantado: { filho: ChildProcess; video: string } | null = null
+
+  /**
+   * Acha os cortes do próximo vídeo da fila enquanto o atual ainda roda.
+   *
+   * É um processo à parte, de prioridade baixa: ele grava a resposta no cache
+   * do motor, e a análise daquele vídeo a encontra lá — ou espera o que
+   * falta, se ele ainda estiver no meio. Falhar aqui não muda nada.
+   */
+  adiantar(video: string, midia: MediaKind): void {
+    if (this.adiantado?.video === video) return
+    this.pararAdiantado()
+    const backend = resolveBackend()
+    if (!backend || !video) return
+    const filho = spawn(backend.cmd, [...backend.args, 'adiantar-cortes', video, midia], {
+      cwd: backend.cwd,
+      windowsHide: true,
+      env: ENGINE_ENV,
+      stdio: 'ignore'
+    })
+    this.adiantado = { filho, video }
+    const acabou = (): void => {
+      if (this.adiantado?.filho === filho) this.adiantado = null
+    }
+    filho.on('error', acabou)
+    filho.on('close', acabou)
+  }
+
+  private pararAdiantado(): void {
+    try {
+      this.adiantado?.filho.kill()
+    } catch {
+      // já tinha acabado
+    }
+    this.adiantado = null
+  }
+
   /**
    * Cancelamento cooperativo: o Python para na próxima fronteira de etapa.
    * Pode levar alguns segundos — um corte de ffmpeg ou chamada de API em voo
    * termina antes.
    */
   cancel(): void {
+    this.pararAdiantado()
     const filho = this.current
     if (!filho) return
     try {
@@ -934,6 +1011,7 @@ export class PythonService {
 
   /** Encerra o filho ao fechar o app — senão ele fica órfão segurando a GPU. */
   dispose(): void {
+    this.pararAdiantado()
     if (!this.current) return
     this.current.kill()
     this.current = null

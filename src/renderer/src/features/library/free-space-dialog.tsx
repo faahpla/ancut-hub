@@ -112,7 +112,7 @@ export function FreeSpaceDialog({
       prontos: porAnime(it.filter((i) => i.estado === 'pronto' && i.kind !== 'BROLL')),
       broll: porAnime(it.filter((i) => i.estado === 'pronto' && i.kind === 'BROLL')),
       faltam: porAnime(it.filter((i) => i.estado === 'so-cortado')),
-      presos: it.filter((i) => i.estado === 'falta-corte' || i.estado === 'preso')
+      presos: it.filter((i) => i.estado === 'falta-corte' || i.estado === 'trocado' || i.estado === 'preso')
     }
   }, [dados])
 

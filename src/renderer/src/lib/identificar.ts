@@ -85,6 +85,8 @@ export function pedidoDeIdentificacao(
     // O formato do DISCO, não o da tela. É isto que preserva o cache do
     // corte — ver `cutExportMode` em EpisodeResults.
     renderExportMode: results.cutExportMode,
+    // É o próprio episódio, na pasta dele: não há em cima de quem gravar.
+    replaceExisting: true,
     // B-roll: sem o título a pasta "B-roll 03 - Trailer" viraria uma
     // "B-roll 03" nova do lado dela.
     titulo: results.titulo,

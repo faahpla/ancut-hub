@@ -9,7 +9,7 @@ import {
   X,
   type LucideIcon
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useAnalysisStore } from '@/stores/analysis-store'
@@ -83,6 +83,8 @@ export function AnalyzeView({
   const [acao, setAcao] = useState<Acao>('reconhecer')
   const [maisOpcoes, setMaisOpcoes] = useState(false)
   const [comIA, setComIA] = useState(false)
+  /** Como foi o último pedido, pra repetir igual quando ela manda gravar por cima. */
+  const ultimo = useRef<Parameters<typeof start>[0]>({})
   /** Resolve com a escolha do usuário quando o diálogo de reanálise abre. */
   const [pendingChoice, setPendingChoice] = useState<
     ((choice: ReanalyzeChoice) => void) | null
@@ -116,7 +118,10 @@ export function AnalyzeView({
     aiReview?: boolean
     discovery?: boolean
     cutOnly?: boolean
+    /** Gravar por cima do episódio que já existe (ela confirmou). */
+    porCima?: boolean
   }): Promise<void> => {
+    ultimo.current = opts
     setStartError(null)
     const problem = validate(ep)
     if (problem) {
@@ -168,6 +173,7 @@ export function AnalyzeView({
         useDanbooru: ep.useDanbooru,
         mediaKind: ep.mediaKind,
         renderExportMode: ep.renderExportMode,
+        replaceExisting: opts.porCima,
         // Só este pedido grava a pasta e o episódio como padrão.
         doFormulario: true
       })
@@ -429,6 +435,10 @@ export function AnalyzeView({
         onDiscovery={() => {
           dismissNeedsInput()
           void start({ discovery: true })
+        }}
+        onReplace={() => {
+          dismissNeedsInput()
+          void start({ ...ultimo.current, porCima: true })
         }}
       />
     </div>
