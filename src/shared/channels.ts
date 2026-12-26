@@ -104,6 +104,10 @@ export const CH = {
   /** Liga/desliga o favorito de uma cena. */
   favToggle: 'results:fav-toggle',
   tagShot: 'results:tag-shot',
+  /** Desfaz marcações: devolve as cenas como estavam. */
+  tagUndo: 'results:tag-undo',
+  /** As outras cenas com o rosto que a pessoa disse não ser do personagem. */
+  sameFace: 'results:same-face',
   removeCharacter: 'results:remove-character',
   /** Favoritos do acervo, em anime → personagem → cenas. */
   favorites: 'results:favorites',

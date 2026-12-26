@@ -25,8 +25,13 @@ interface ReforcoState {
   erro: string | null
 
   /** Roda e resolve quando acabar (com sucesso ou não). */
-  rodar: (episodeId: number, rotulo: string) => Promise<void>
+  rodar: (episodeId: number, rotulo: string, sozinho?: boolean) => Promise<void>
   dispensar: () => void
+
+  /** Episódios que a pessoa corrigiu e ainda não reforçaram as fotos. */
+  pendentes: number[]
+  /** Mexeu em quem é quem neste episódio: ele reforça sozinho mais tarde. */
+  corrigido: (episodeId: number) => void
 }
 
 let assinado = false
@@ -38,7 +43,7 @@ export const useReforcoStore = create<ReforcoState>((set, get) => ({
   resultado: null,
   erro: null,
 
-  rodar: async (episodeId, rotulo) => {
+  rodar: async (episodeId, rotulo, sozinho = false) => {
     if (!assinado) {
       assinado = true
       // Uma assinatura pra vida inteira do app: o progresso do reforço chega
@@ -52,7 +57,10 @@ export const useReforcoStore = create<ReforcoState>((set, get) => ({
         }
       })
     }
-    set({ rotulo, rodando: true, progresso: null, resultado: null, erro: null })
+    set({
+      rotulo, rodando: true, progresso: null, resultado: null, erro: null,
+      pendentes: get().pendentes.filter((i) => i !== episodeId)
+    })
     try {
       const r = await window.ancut.results.harvest(episodeId)
       if (r) set({ resultado: r })
@@ -61,7 +69,14 @@ export const useReforcoStore = create<ReforcoState>((set, get) => ({
       set({ erro: e instanceof Error ? e.message : 'Falha no reforço.' })
     } finally {
       set({ rodando: false, progresso: null })
+      // Ninguém pediu este: sem novidade, some sem ocupar o cabeçalho.
+      if (sozinho && !get().resultado?.total) get().dispensar()
     }
+  },
+
+  pendentes: [],
+  corrigido: (episodeId) => {
+    if (!get().pendentes.includes(episodeId)) set({ pendentes: [...get().pendentes, episodeId] })
   },
 
   dispensar: () => set({ rotulo: '', resultado: null, erro: null })

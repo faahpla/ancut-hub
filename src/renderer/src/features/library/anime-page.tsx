@@ -276,14 +276,6 @@ export function AnimePage({
               <Wand2 />
               Descobrir personagens
             </Button>
-            <Button
-              className="gap-2"
-              title="Um .zip com os nomes, as fotos de rosto e o reconhecimento de cada personagem, pra outra pessoa importar no AnCut dela"
-              onClick={onExportar}
-            >
-              <Share2 />
-              Exportar personagens
-            </Button>
             <Button className="gap-2" title={anime.pasta} onClick={() => void window.ancut.shell.reveal(anime.pasta)}>
               <FolderOpen />
               Abrir pasta
@@ -561,6 +553,7 @@ export function AnimePage({
             ...(podeJuntar
               ? [{ label: 'Juntar com outra pasta…', icon: Combine, onSelect: onJuntar }]
               : []),
+            { label: 'Exportar personagens (pra outra pessoa importar)…', icon: Share2, onSelect: onExportar },
             { label: 'Liberar espaço (apagar os vídeos originais)…', icon: HardDrive, onSelect: onLiberar },
             { label: 'Organizar os episódios (tipo, número, pasta)…', icon: Shapes, onSelect: onOrganizar },
             ...(anime.episodios > 0

@@ -12,7 +12,8 @@ import type {
   MediaKind,
   PedidoDownload,
   ReclassifyRequest,
-  SceneSearchRequest
+  SceneSearchRequest,
+  TagAntes
 } from '../../shared/types'
 import { allowMediaRoot, caminhoDaMidia, mediaUrlPrefix } from '../register-protocol'
 import { Baixador } from '../services/baixador'
@@ -243,6 +244,19 @@ export function registerIpc(
       python.tagShot(shotIds, characterId, remove)
   )
 
+  ipcMain.handle(CH.tagUndo, async (_e, antes: TagAntes[]) =>
+    Array.isArray(antes) ? python.tagUndo(antes) : false
+  )
+
+  ipcMain.handle(CH.sameFace, async (_e, characterId: number, episodeId: number, agora: number[]) => {
+    if (!Number.isInteger(characterId) || !Number.isInteger(episodeId)) return null
+    const cenas = Array.isArray(agora) ? agora.filter((i) => Number.isInteger(i)) : []
+    const r = await python.sameFace(characterId, episodeId, cenas)
+    if (!r) return null
+    allowMediaRoot(r.outputDir)
+    return { ...r, mediaPrefix: mediaUrlPrefix(r.outputDir) }
+  })
+
   ipcMain.handle(CH.removeCharacter, async (_e, episodeId: number, characterId: number) =>
     python.removeCharacter(episodeId, characterId)
   )
@@ -325,7 +339,7 @@ export function registerIpc(
             i.estado === 'falta-corte'
               ? 'tem corte faltando ou estragado na pasta'
               : i.estado === 'trocado'
-                ? 'os clipes da pasta são de outro corte — use o Conferir, na Biblioteca'
+                ? 'os clipes da pasta são de outro corte — use Manutenção › Conferir clipes, na Biblioteca'
                 : i.estado === 'so-cortado'
                   ? 'ainda não tem personagem'
                   : 'o vídeo é usado por outro episódio'
@@ -412,10 +426,16 @@ export function registerIpc(
       {
         consulta: String(req.consulta ?? '').slice(0, 300),
         episodios: req.episodios.filter((i) => Number.isInteger(i)),
-        ordem: req.ordem === 'beleza' ? 'beleza' : 'relevancia',
+        ordem: req.ordem === 'beleza' || req.ordem === 'fala' ? req.ordem : 'relevancia',
         limite: Math.min(Math.max(Number(req.limite) || 300, 1), 2000)
       },
-      (event) => windows.send(CH.scenesEvent, event)
+      (event) => {
+        if (event.type === 'cenas-parcial') {
+          allowMediaRoot(event.outputDir)
+          event = { ...event, mediaPrefix: mediaUrlPrefix(event.outputDir) }
+        }
+        windows.send(CH.scenesEvent, event)
+      }
     )
     if (r?.outputDir) allowMediaRoot(r.outputDir)
     return r ? { ...r, mediaPrefix: mediaUrlPrefix(r.outputDir) } : null

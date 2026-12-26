@@ -21,10 +21,12 @@ import {
   ShieldCheck,
   Trash2,
   UserSearch,
+  Wrench,
   X
 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { MenuBotao } from '@/components/ui/menu-botao'
 import { ContextMenu } from '@/components/ui/context-menu'
 import { cn, episodeLabel } from '@/lib/utils'
 import { useNav } from '@/stores/nav-store'
@@ -778,43 +780,40 @@ export function LibraryView({
             </span>
           </Button>
         )}
-        <Button
+        <MenuBotao
           className="h-10 gap-1.5"
-          title="Apaga o vídeo original dos episódios que já foram cortados e reconhecidos. Os cortes ficam."
-          onClick={() => setLiberando('')}
+          items={[
+            {
+              label: 'Liberar espaço',
+              dica: 'Apaga o vídeo original do que já foi cortado e reconhecido. Os cortes ficam.',
+              icon: HardDrive,
+              onSelect: () => setLiberando('')
+            },
+            {
+              label: 'Conferir clipes',
+              dica: 'Vê se os clipes de cada episódio são mesmo os dele, e conserta os que não forem.',
+              icon: ShieldCheck,
+              onSelect: () => setConferindo(true)
+            },
+            {
+              label: 'Atualizar pastas',
+              dica: 'Pra quando você mudou anime de pasta no Explorer. Nada é movido nem apagado.',
+              icon: RefreshCw,
+              disabled: religando,
+              onSelect: () => void atualizarBiblioteca()
+            },
+            {
+              label: 'Importar personagens',
+              dica: 'Abre um pacote de personagens de outro AnCut. Só soma, nada daqui é apagado.',
+              icon: Download,
+              onSelect: () => void importarPersonagens()
+            }
+          ]}
         >
-          <HardDrive />
-          Liberar espaço
-        </Button>
-        <Button
-          variant="ghost"
-          className="h-10 gap-1.5"
-          title="Vê se os clipes de cada episódio são mesmo os dele, e conserta os que não forem. Leva perto de um minuto."
-          onClick={() => setConferindo(true)}
-        >
-          <ShieldCheck />
-          Conferir
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="size-10"
-          aria-label="Atualizar pastas"
-          disabled={religando}
-          title="Atualizar pastas: procura de novo as pastas dos episódios — pra quando você mudou anime de pasta no Explorer. Nada é movido nem apagado."
-          onClick={() => void atualizarBiblioteca()}
-        >
-          <RefreshCw className={cn(religando && 'animate-spin')} />
-        </Button>
-        <Button
-          variant="ghost"
-          className="h-10 gap-1.5"
-          title="Abre um pacote de personagens exportado por outro AnCut: nomes, fotos de rosto e o reconhecimento de cada um. Só soma — nada daqui é apagado."
-          onClick={() => void importarPersonagens()}
-        >
-          <Download />
-          Importar personagens
-        </Button>
+          {religando ? <RefreshCw className="animate-spin" /> : <Wrench />}
+          Manutenção
+          <ChevronDown />
+        </MenuBotao>
       </header>
 
       {avisos}

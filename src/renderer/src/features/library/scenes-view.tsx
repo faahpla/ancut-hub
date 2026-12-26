@@ -1,5 +1,5 @@
-import { Loader2, ScanSearch, Search, Sparkles, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { Loader2, MessageSquareQuote, ScanSearch, Search, Sparkles, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useResultsStore } from '@/stores/results-store'
@@ -33,6 +33,10 @@ export function ScenesView(): JSX.Element {
   const [consulta, setConsulta] = useState('')
   const [animePasta, setAnimePasta] = useState('')
   const [ordem, setOrdem] = useState<'relevancia' | 'beleza'>('relevancia')
+  /** O que se descreve: o que APARECE na cena, ou o que é DITO nela. */
+  const [modo, setModo] = useState<'imagem' | 'fala'>('imagem')
+  const modoAtual = useRef(modo)
+  modoAtual.current = modo
   const [cenas, setCenas] = useState<SceneShot[] | null>(null)
   const [buscando, setBuscando] = useState(false)
   const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null)
@@ -40,6 +44,7 @@ export function ScenesView(): JSX.Element {
     consultaEn: string
     personagens: string[]
     total: number
+    fala?: { sem: number; ingles: number }
   } | null>(null)
   const [falha, setFalha] = useState('')
   const [prefixo, setPrefixo] = useState('')
@@ -49,6 +54,11 @@ export function ScenesView(): JSX.Element {
     () =>
       window.ancut.results.onScenesEvent((ev) => {
         if (ev.type === 'cenas-progresso') setProgresso({ feitos: ev.feitos, total: ev.total })
+        // Os episódios já lidos respondem enquanto a legenda dos outros sai.
+        if (ev.type === 'cenas-parcial' && modoAtual.current === 'fala') {
+          setPrefixo(ev.mediaPrefix ?? '')
+          setCenas(ev.shots)
+        }
       }),
     []
   )
@@ -59,17 +69,21 @@ export function ScenesView(): JSX.Element {
   }
 
   const procurar = async (qualOrdem = ordem): Promise<void> => {
-    if (buscando) return
+    if (buscando || (modo === 'fala' && !consulta.trim())) return
     const ids = episodios()
     if (ids.length === 0) return
     setBuscando(true)
     setFalha('')
     setProgresso(null)
+    if (modo === 'fala') {
+      setCenas(null)
+      setEntendido(null)
+    }
     try {
       const r = await window.ancut.results.searchScenes({
         consulta: consulta.trim(),
         episodios: ids,
-        ordem: qualOrdem,
+        ordem: modo === 'fala' ? 'fala' : qualOrdem,
         limite: 400
       })
       if (!r) {
@@ -78,11 +92,24 @@ export function ScenesView(): JSX.Element {
       }
       setPrefixo(r.mediaPrefix ?? '')
       setCenas(r.shots)
-      setEntendido({ consultaEn: r.consultaEn, personagens: r.personagens, total: r.total })
+      setEntendido({
+        consultaEn: r.consultaEn,
+        personagens: r.personagens,
+        total: r.total,
+        fala: modo === 'fala' ? { sem: r.semLegenda ?? 0, ingles: r.soIngles ?? 0 } : undefined
+      })
     } finally {
       setBuscando(false)
       setProgresso(null)
     }
+  }
+
+  const trocarModo = (m: 'imagem' | 'fala'): void => {
+    if (m === modo || buscando) return
+    setModo(m)
+    setCenas(null)
+    setEntendido(null)
+    setFalha('')
   }
 
   const trocarOrdem = (o: 'relevancia' | 'beleza'): void => {
@@ -116,7 +143,9 @@ export function ScenesView(): JSX.Element {
             Procurar cena
           </h1>
           <p className="text-[14px] text-muted-foreground">
-            Descreva o que acontece na cena. Nome de personagem vira filtro.
+            {modo === 'fala'
+              ? 'Escreva a frase que alguém diz. Vale um pedaço dela, em português ou inglês.'
+              : 'Descreva o que acontece na cena. Nome de personagem vira filtro.'}
           </p>
         </div>
         <label className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
@@ -134,13 +163,42 @@ export function ScenesView(): JSX.Element {
       </header>
 
       <div className="flex flex-wrap items-center gap-2 px-1">
+        <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-surface-sunken p-0.5">
+          {(
+            [
+              ['imagem', 'Pela imagem', ScanSearch],
+              ['fala', 'Pela fala', MessageSquareQuote]
+            ] as const
+          ).map(([m, rotulo, Icone]) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={modo === m}
+              disabled={buscando}
+              onClick={() => trocarModo(m)}
+              className={cn(
+                'flex items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] transition-colors',
+                modo === m
+                  ? 'bg-surface text-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              <Icone className="size-3.5" />
+              {rotulo}
+            </button>
+          ))}
+        </div>
         <div className="relative min-w-[260px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             value={consulta}
             onChange={(e) => setConsulta(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && void procurar()}
-            placeholder="Descreva a cena: luta na chuva, Lucy chorando, pôr do sol na praia…"
+            placeholder={
+              modo === 'fala'
+                ? 'A frase, ou um pedaço dela: eu nunca vou desistir…'
+                : 'Descreva a cena: luta na chuva, Lucy chorando, pôr do sol na praia…'
+            }
             className="h-9 w-full rounded-md border border-border bg-surface-sunken pl-8 pr-7 text-[13px] outline-none placeholder:text-muted-foreground/70 focus:border-primary/60"
           />
           {consulta && (
@@ -167,7 +225,12 @@ export function ScenesView(): JSX.Element {
             </option>
           ))}
         </select>
-        <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-surface-sunken p-0.5">
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-surface-sunken p-0.5',
+            modo === 'fala' && 'hidden'
+          )}
+        >
           {(
             [
               ['relevancia', 'Mais parecidas', Search],
@@ -190,9 +253,14 @@ export function ScenesView(): JSX.Element {
             </button>
           ))}
         </div>
-        <Button size="sm" variant="primary" disabled={buscando} onClick={() => void procurar()}>
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={buscando || (modo === 'fala' && semDescricao)}
+          onClick={() => void procurar()}
+        >
           {buscando ? <Loader2 className="animate-spin" /> : <Search />}
-          {semDescricao ? 'Mostrar as mais bonitas' : 'Procurar'}
+          {semDescricao && modo === 'imagem' ? 'Mostrar as mais bonitas' : 'Procurar'}
         </Button>
       </div>
 
@@ -200,7 +268,9 @@ export function ScenesView(): JSX.Element {
         <p className="flex items-center gap-2 px-1 text-[12px] text-muted-foreground">
           <Loader2 className="size-3.5 animate-spin" />
           {progresso && progresso.total > 0 && progresso.feitos < progresso.total
-            ? `Preparando a busca nos episódios que ainda não têm: ${progresso.feitos + 1} de ${progresso.total} (só na primeira vez)…`
+            ? modo === 'fala'
+              ? `Lendo a legenda dos episódios: ${progresso.feitos + 1} de ${progresso.total} (só na primeira vez)…`
+              : `Preparando a busca nos episódios que ainda não têm: ${progresso.feitos + 1} de ${progresso.total} (só na primeira vez)…`
             : 'Procurando…'}
         </p>
       )}
@@ -211,7 +281,18 @@ export function ScenesView(): JSX.Element {
         </p>
       )}
 
-      {!buscando && entendido && (
+      {!buscando && entendido?.fala && (
+        <p className="px-1 text-[12px] leading-relaxed text-muted-foreground">
+          {cenas?.length ?? 0} {cenas?.length === 1 ? 'cena' : 'cenas'} em{' '}
+          {entendido.total - entendido.fala.sem} {entendido.total - entendido.fala.sem === 1 ? 'episódio' : 'episódios'} com
+          legenda.
+          {entendido.fala.ingles > 0 && ` Em ${entendido.fala.ingles} deles a legenda é só em inglês.`}
+          {entendido.fala.sem > 0 &&
+            ` ${entendido.fala.sem} ${entendido.fala.sem === 1 ? 'ficou' : 'ficaram'} de fora: sem legenda no vídeo, ou o vídeo original já foi apagado.`}
+        </p>
+      )}
+
+      {!buscando && entendido && !entendido.fala && (
         <p className="px-1 text-[12px] text-muted-foreground">
           {entendido.consultaEn
             ? <>Entendi: <span className="font-medium text-foreground">{entendido.consultaEn}</span></>
@@ -224,7 +305,15 @@ export function ScenesView(): JSX.Element {
         </p>
       )}
 
-      {cenas === null ? (
+      {modo === 'fala' && !cenas?.length ? (
+        <p className="px-1 py-10 text-center text-[12.5px] leading-relaxed text-muted-foreground">
+          {buscando
+            ? ''
+            : cenas === null
+              ? 'Escreva o que alguém diz na cena e aperte Enter. Ele procura na legenda do episódio.'
+              : 'Ninguém diz isso nos episódios com legenda. Tente menos palavras, ou a frase em inglês.'}
+        </p>
+      ) : cenas === null ? (
         <p className="px-1 py-10 text-center text-[12.5px] leading-relaxed text-muted-foreground">
           Escreva o que acontece na cena e aperte Enter. Dá pra misturar personagem
           (“Lucy chorando”) e escrever em inglês também.

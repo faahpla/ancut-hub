@@ -21,6 +21,8 @@ import type {
   AcervoItem,
   MediaKind,
   FavToggle,
+  SameFace,
+  TagAntes,
   TagShot,
   RemoveCharacter,
   FavoritesIndex,
@@ -526,6 +528,31 @@ export class PythonService {
     )
   }
 
+  /** Em pedaços: o pedido vai na linha de comando, que no Windows tem teto. */
+  async tagUndo(antes: TagAntes[]): Promise<boolean> {
+    // De trás pra frente, como o motor faz dentro de cada pedaço.
+    for (let fim = antes.length; fim > 0; fim -= 200) {
+      const r = await this.runOneShot<{ count: number }>(
+        ['tag-desfazer', JSON.stringify(antes.slice(Math.max(0, fim - 200), fim))],
+        'tag-desfazer'
+      )
+      if (!r) return false
+    }
+    return true
+  }
+
+  sameFace(
+    characterId: number,
+    episodeId: number,
+    agora: number[]
+  ): Promise<Omit<SameFace, 'mediaPrefix'> | null> {
+    return this.runOneShot<Omit<SameFace, 'mediaPrefix'>>(
+      // As últimas bastam: é só pra saber de qual rosto se está falando.
+      ['mesmo-rosto', String(characterId), String(episodeId), agora.slice(-500).join(',')],
+      'mesmo-rosto'
+    )
+  }
+
   removeCharacter(episodeId: number, characterId: number): Promise<RemoveCharacter | null> {
     return this.runOneShot<RemoveCharacter>(
       ['remove-character', String(episodeId), String(characterId)],
@@ -779,7 +806,9 @@ export class PythonService {
           return
         }
         if (parsed.type === 'cenas-resultado') resultado = parsed as SceneSearchResult
-        if (parsed.type === 'cenas-progresso') onEvent(parsed as SceneSearchEvent)
+        if (parsed.type === 'cenas-progresso' || parsed.type === 'cenas-parcial') {
+          onEvent(parsed as SceneSearchEvent)
+        }
       })
       child.stdout.setEncoding('utf-8')
       child.stdout.on('data', (chunk: string) => reader.push(chunk))

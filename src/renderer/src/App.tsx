@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAnalysisStore } from '@/stores/analysis-store'
 import { useQueueStore, type ParaRefazer } from '@/stores/queue-store'
+import { useCorrecaoStore } from '@/stores/correcao-store'
 import { useReforcoStore } from '@/stores/reforco-store'
 import { useResultsStore } from '@/stores/results-store'
 import { episodeLabel } from '@/lib/utils'
@@ -101,6 +102,26 @@ export default function App(): JSX.Element {
       .catch((e) => console.error('[resultados] falha ao abrir o episódio:', e))
       .finally(() => ir('episodio'))
   }, [result, openEpisode, filaRodando, ir])
+
+  // "O Reforçar refs podia até rodar sozinho": roda nos episódios em que a
+  // pessoa corrigiu quem é quem, que é quando os rostos são de confiança.
+  // Espera ela sair do episódio e o motor estar livre (dois modelos na mesma
+  // placa deixam os dois lentos).
+  const [paraReforcar] = useReforcoStore((s) => s.pendentes)
+  const reforcando = useReforcoStore((s) => s.rodando)
+  const analisando = useAnalysisStore((s) => s.status === 'running')
+  const corrigindo = useCorrecaoStore((s) => s.ocupado || s.procurando)
+  const abertoAgora = useResultsStore((s) => s.results?.episodeId)
+  const olhando = pagina === 'episodio' && abertoAgora === paraReforcar
+  useEffect(() => {
+    if (!paraReforcar || reforcando || analisando || filaRodando || corrigindo || olhando) return
+    const t = window.setTimeout(() => {
+      const ep = useResultsStore.getState().recent.find((e) => e.episodeId === paraReforcar)
+      const rotulo = ep ? `${ep.animeTitle} ${episodeLabel(ep.season, ep.episode, ep.kind)}` : 'o episódio'
+      void useReforcoStore.getState().rodar(paraReforcar, rotulo, true)
+    }, 8000)
+    return () => window.clearTimeout(t)
+  }, [paraReforcar, reforcando, analisando, filaRodando, corrigindo, olhando])
 
   // A tela de batismo mora na aba Analisar. Se ela ficar pronta com a pessoa
   // em outra aba — olhando o resultado do episódio anterior da fila, por

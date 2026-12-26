@@ -114,6 +114,9 @@ interface ResultsState {
    * algo que já não pertence ali.
    */
   refresh: () => Promise<void>
+  /** Relê o episódio aberto sem mexer no player nem na lista escolhida.
+   *  `vale` é perguntado na hora de aplicar: se mudou algo, descarta. */
+  refrescar: (vale?: () => boolean) => Promise<void>
   setActiveShot: (shot: ShotRow | null) => void
   setCardWidth: (w: number) => void
   /** Marca/desmarca uma cena. Com `ate`, marca o intervalo inteiro. */
@@ -201,6 +204,14 @@ type Guardado = Pick<
 const guardadas = new Map<number, Guardado>()
 
 /** "Mushoku Tensei S03E09" — a pasta, não o título da fonte, que é enorme. */
+/** Abas guardadas que perderam cena numa correção feita em outro lugar: são
+ *  relidas quando a pessoa voltar pra elas. */
+const velhas = new Set<number>()
+
+export function envelhecerAbas(episodios: number[]): void {
+  for (const id of episodios) if (guardadas.has(id)) velhas.add(id)
+}
+
 function rotuloDe(r: EpisodeResults): string {
   const pasta = r.animeFolder || r.animeTitle
   return `${pasta} ${episodeLabel(r.season, r.episode, r.kind, r.titulo)}`
@@ -396,6 +407,7 @@ export const useResultsStore = create<ResultsState>((set, get) => ({
     guardarAtual(get, set)
     guardadas.delete(episodeId)
     set({ ...alvo, loadingShots: false })
+    if (velhas.delete(episodeId)) void get().refrescar()
   },
 
   fecharAba: (episodeId) => {
@@ -417,6 +429,7 @@ export const useResultsStore = create<ResultsState>((set, get) => ({
     const alvo = guardadas.get(vizinha.episodeId)
     guardadas.delete(vizinha.episodeId)
     if (alvo) set({ ...alvo, loadingShots: false })
+    if (velhas.delete(vizinha.episodeId)) void get().refrescar()
   },
 
   selectCharacter: async (character) => {
@@ -526,6 +539,21 @@ export const useResultsStore = create<ResultsState>((set, get) => ({
       shotCount: atual?.totalShots ?? 0
     })
     return r
+  },
+
+  refrescar: async (vale = () => true) => {
+    const { results, selectedCharacter } = get()
+    if (!results) return
+    const id = results.episodeId
+    const [novo, shots] = await Promise.all([
+      window.ancut.results.load(id),
+      selectedCharacter ? window.ancut.results.shots(id, selectedCharacter.id) : null
+    ])
+    if (!vale() || get().results?.episodeId !== id) return
+    if (novo) set({ results: novo })
+    if (!shots || get().selectedCharacter?.id !== selectedCharacter?.id) return
+    const ativa = get().activeShot
+    set({ shots, activeShot: ativa ? (shots.find((s) => s.id === ativa.id) ?? null) : null })
   },
 
   refresh: async () => {

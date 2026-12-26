@@ -13,6 +13,7 @@ import type {
   RepescarEvent,
   SceneSearchEvent,
   SceneSearchRequest,
+  TagAntes,
   UpdateStatus
 } from '../shared/types'
 
@@ -88,6 +89,9 @@ const bridge: AnCutBridge = {
     resgatarFavoritos: (aplicar: boolean) => ipcRenderer.invoke(CH.resgatarFavoritos, aplicar),
     tagShot: (shotIds: number | number[], characterId: number, remove = false) =>
       ipcRenderer.invoke(CH.tagShot, shotIds, characterId, remove),
+    tagUndo: (antes: TagAntes[]) => ipcRenderer.invoke(CH.tagUndo, antes),
+    sameFace: (characterId: number, episodeId: number, agora: number[]) =>
+      ipcRenderer.invoke(CH.sameFace, characterId, episodeId, agora),
     removeCharacter: (episodeId: number, characterId: number) =>
       ipcRenderer.invoke(CH.removeCharacter, episodeId, characterId),
     characters: (termo = '') => ipcRenderer.invoke(CH.characters, termo),

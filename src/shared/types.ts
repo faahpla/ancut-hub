@@ -555,7 +555,21 @@ export interface TagShot {
   character: string
   tagged: boolean
   characters: ShotCharacter[]
+  /** Como cada cena estava antes: volta inteiro pro `tagUndo`. */
+  antes?: TagAntes[]
   error?: string
+}
+
+/** [cena, personagem, marca de antes, decisão de antes]. Só o motor lê. */
+export type TagAntes = [number, number, unknown, unknown]
+
+/** As outras cenas, neste e nos outros episódios, com o mesmo rosto. */
+export interface SameFace {
+  /** `deAgora`: é o rosto que ela acabou de tirar, e não o de uma correção
+   *  antiga do mesmo personagem. */
+  shots: (CharacterShot & { deAgora: boolean })[]
+  outputDir: string
+  mediaPrefix: string
 }
 
 /** Resposta de tirar um personagem inteiro de um episódio. */
@@ -700,9 +714,11 @@ export interface MergeResult {
 /** Uma cena achada pela busca por descrição. */
 export interface SceneShot extends CharacterShot {
   /** Quanto a cena parece com a descrição (cosseno do CLIP; ~0,2-0,35). */
-  relevancia: number
+  relevancia?: number
   /** Nota de beleza (LAION aesthetic, ~3-8). */
-  beleza: number
+  beleza?: number
+  /** Busca por fala: o que é dito na cena. */
+  fala?: string
 }
 
 export interface SceneSearchRequest {
@@ -710,8 +726,9 @@ export interface SceneSearchRequest {
   consulta: string
   /** Onde procurar (os episódios do anime escolhido, ou do acervo inteiro). */
   episodios: number[]
-  /** "relevancia" = as mais parecidas; "beleza" = as mais bonitas. */
-  ordem: 'relevancia' | 'beleza'
+  /** "relevancia" = as mais parecidas; "beleza" = as mais bonitas; "fala" =
+   *  as cenas em que alguém diz a `consulta` (pela legenda do vídeo). */
+  ordem: 'relevancia' | 'beleza' | 'fala'
   limite?: number
 }
 
@@ -723,14 +740,20 @@ export interface SceneSearchProgress {
 }
 
 export interface SceneSearchResult {
-  type: 'cenas-resultado'
+  /** "cenas-parcial": o que os episódios já prontos deram, enquanto a legenda
+   *  dos outros é lida (só na busca por fala). */
+  type: 'cenas-resultado' | 'cenas-parcial'
   shots: SceneShot[]
   /** Como a descrição foi entendida (em inglês, que é o que o CLIP lê). */
   consultaEn: string
   /** Personagens que a busca citou — viraram filtro. */
   personagens: string[]
-  /** Quantas cenas entraram na conta. */
+  /** Quantas cenas entraram na conta (na busca por fala, quantos episódios). */
   total: number
+  /** Busca por fala: episódios sem legenda guardada nem vídeo original. */
+  semLegenda?: number
+  /** Busca por fala: episódios que só têm legenda em inglês. */
+  soIngles?: number
   outputDir: string
   mediaPrefix?: string
 }
@@ -1264,6 +1287,10 @@ export interface AnCutBridge {
       characterId: number,
       remove?: boolean
     ): Promise<TagShot | null>
+    /** Desfaz: devolve as cenas como estavam (o `antes` do `tagShot`). */
+    tagUndo(antes: TagAntes[]): Promise<boolean>
+    /** Outras cenas do anime com o rosto que ela tirou deste personagem. */
+    sameFace(characterId: number, episodeId: number, agora: number[]): Promise<SameFace | null>
     /** Tira um personagem inteiro do episódio. As cenas ficam. */
     removeCharacter(episodeId: number, characterId: number): Promise<RemoveCharacter | null>
     /** Favoritos em anime → personagem → cenas. */

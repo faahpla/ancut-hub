@@ -8,12 +8,16 @@ import {
   SquareCheck,
   Star,
   Tag,
-  Trash2
+  Trash2,
+  UserRoundSearch,
+  UserX
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ContextMenu } from '@/components/ui/context-menu'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { useCorrecaoStore, type Personagem } from '@/stores/correcao-store'
+import { useReforcoStore } from '@/stores/reforco-store'
 import { diskPath, mediaUrl, useResultsStore } from '@/stores/results-store'
 import { cn } from '@/lib/utils'
 import { HoverPreview } from './hover-preview'
@@ -60,7 +64,26 @@ export function ShotGrid(): JSX.Element {
    */
   const [elenco, setElenco] = useState<CharacterEntry[] | null>(null)
 
+  /** As cenas de `marcando` saem deste personagem ("É outro personagem"). */
+  const [saindoDe, setSaindoDe] = useState<Personagem | null>(null)
+  const tirar = useCorrecaoStore((s) => s.tirar)
+  const corrigido = useReforcoStore((s) => s.corrigido)
+
   const raiz = results?.episodeRoot ?? ''
+  const episodeId = results?.episodeId ?? 0
+  /** O personagem da lista aberta — "Todas as cenas" e a pilha do resto não
+   *  são de ninguém, e ali não há de quem tirar. */
+  const dono: Personagem | null =
+    selectedCharacter && selectedCharacter.id > 0
+      ? { id: selectedCharacter.id, nome: selectedCharacter.name }
+      : null
+
+  /** "Não é o Nozel": vale pras marcadas, ou só pra esta cena. */
+  const naoE = (shot: ShotRow | null): void => {
+    if (!dono) return
+    const alvos = !shot || selection.includes(shot.id) ? alvosDoDelete() : [shot.id]
+    void tirar(alvos, dono, episodeId)
+  }
 
   /**
    * O que o Delete apaga: o marcado, ou — se nada estiver marcado — a cena que
@@ -80,7 +103,8 @@ export function ShotGrid(): JSX.Element {
    * estiver marcada, age só nela — marcar 40 cenas porque o menu abriu sobre
    * uma delas seria a mesma surpresa cara.
    */
-  const abrirMarcacao = (shot: ShotRow): void => {
+  const abrirMarcacao = (shot: ShotRow, de: Personagem | null = null): void => {
+    setSaindoDe(de)
     setMarcando(selection.includes(shot.id) ? selection : [shot.id])
     if (elenco === null) {
       void window.ancut.results.characters().then((r) => setElenco(r?.characters ?? []))
@@ -91,6 +115,11 @@ export function ShotGrid(): JSX.Element {
     const alvos = marcando ?? []
     setMarcando(null)
     if (alvos.length === 0) return
+    if (saindoDe) {
+      void tirar(alvos, saindoDe, episodeId, { id: c.ids[0], nome: c.name })
+      return
+    }
+    corrigido(episodeId)
     // Uma chamada só pras N cenas — ver `python-service.tagShot`.
     await window.ancut.results.tagShot(alvos, c.ids[0])
     clearSelection()
@@ -116,6 +145,7 @@ export function ShotGrid(): JSX.Element {
     for (const [cid, ids] of porPersonagem) {
       await window.ancut.results.tagShot(ids, cid)
     }
+    corrigido(episodeId)
     clearSelection()
     await refresh()
   }
@@ -125,6 +155,12 @@ export function ShotGrid(): JSX.Element {
     const alvos = marcando ?? []
     setMarcando(null)
     if (alvos.length === 0) return
+    if (saindoDe) {
+      setElenco(null)
+      void tirar(alvos, saindoDe, episodeId, { nome })
+      return
+    }
+    corrigido(episodeId)
     await window.ancut.results.tagShotNew(alvos, nome)
     // O índice de personagens mudou (entrou um nome novo): relê da próxima vez.
     setElenco(null)
@@ -150,6 +186,7 @@ export function ShotGrid(): JSX.Element {
       // Com um diálogo aberto, quem manda é ele: Delete ali dentro não pode
       // abrir um segundo diálogo por cima do primeiro.
       if (digitando || confirmar !== null || merging) return
+      if (document.querySelector('[role="dialog"]')) return
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (alvosDoDelete().length === 0) return
@@ -173,6 +210,12 @@ export function ShotGrid(): JSX.Element {
         alvos.forEach((id) => void toggleFavorite(id))
         return
       }
+      if ((e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.altKey) {
+        if (!dono || alvosDoDelete().length === 0) return
+        e.preventDefault()
+        naoE(null)
+        return
+      }
       if (e.key === 'Escape' && selection.length > 0) {
         e.preventDefault()
         clearSelection()
@@ -188,7 +231,7 @@ export function ShotGrid(): JSX.Element {
     window.addEventListener('keydown', tecla)
     return () => window.removeEventListener('keydown', tecla)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection, activeShot, shots, confirmar, merging])
+  }, [selection, activeShot, shots, confirmar, merging, selectedCharacter])
 
   /**
    * Arrasta o clipe pra fora do app.
@@ -224,9 +267,10 @@ export function ShotGrid(): JSX.Element {
         {/* Atalho que ninguém sabe que existe não serve. Fica discreto, mas
             fica — é o único lugar onde a pessoa vai passar o olho. */}
         {shots.length > 0 && (
-          <span className="hidden items-center gap-2 text-[10.5px] text-muted-foreground/60 lg:flex">
+          <span className="hidden items-center gap-2 whitespace-nowrap text-[10.5px] text-muted-foreground/60 min-[1560px]:flex">
             <Atalho tecla="Del" oque="excluir" />
             <Atalho tecla="F" oque="favoritar" />
+            {dono && <Atalho tecla="N" oque={`não é ${dono.nome}`} />}
             <Atalho tecla="M" oque="mesclar" />
             <Atalho tecla="Ctrl+clique" oque="marcar" />
             <Atalho tecla="Shift" oque="intervalo" />
@@ -262,6 +306,12 @@ export function ShotGrid(): JSX.Element {
           <Button size="sm" variant="ghost" onClick={clearSelection} disabled={merging}>
             Limpar
           </Button>
+          {dono && (
+            <Button size="sm" className="gap-1.5" disabled={merging} onClick={() => naoE(null)}>
+              <UserX />
+              Não é {dono.nome}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="danger"
@@ -409,6 +459,8 @@ export function ShotGrid(): JSX.Element {
                 onMenu={(x, y) => setMenu({ x, y, shot })}
                 onFavoritar={() => void toggleFavorite(shot.id)}
                 onAceitarPalpite={() => void aceitarPalpite(shot)}
+                dono={dono?.nome ?? ''}
+                onNaoE={() => naoE(shot)}
               />
             ))}
           </div>
@@ -455,6 +507,22 @@ export function ShotGrid(): JSX.Element {
               icon: Tag,
               onSelect: () => abrirMarcacao(menu.shot)
             },
+            ...(dono
+              ? [
+                  {
+                    label: selection.includes(menu.shot.id)
+                      ? `As ${selection.length} não são ${dono.nome}`
+                      : `Não é ${dono.nome}`,
+                    icon: UserX,
+                    onSelect: () => naoE(menu.shot)
+                  },
+                  {
+                    label: `Não é ${dono.nome}, é outro…`,
+                    icon: UserRoundSearch,
+                    onSelect: () => abrirMarcacao(menu.shot, dono)
+                  }
+                ]
+              : []),
             {
               label: menu.shot.favorite
                 ? 'Tirar dos favoritos'
@@ -514,7 +582,9 @@ function ShotCard({
   onDrag,
   onMenu,
   onFavoritar,
-  onAceitarPalpite
+  onAceitarPalpite,
+  dono,
+  onNaoE
 }: {
   shot: ShotRow
   prefix: string
@@ -529,6 +599,9 @@ function ShotCard({
   onMenu: (x: number, y: number) => void
   onFavoritar: () => void
   onAceitarPalpite: () => void
+  /** De quem é a lista aberta; vazio = de ninguém. */
+  dono: string
+  onNaoE: () => void
 }): JSX.Element {
   const thumb = mediaUrl(prefix, shot.keyframe)
   const conf = shot.confidence
@@ -619,6 +692,20 @@ function ShotCard({
           >
             {conf.toFixed(2)}
           </span>
+        )}
+        {dono && (
+          <button
+            type="button"
+            title={`Não é ${dono}: tira esta cena e procura as outras com o mesmo rosto (N)`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onNaoE()
+            }}
+            className="absolute bottom-1 left-1 z-10 flex max-w-[calc(100%-3rem)] items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10.5px] font-medium text-white opacity-0 transition-all hover:bg-danger group-hover:opacity-100"
+          >
+            <UserX className="size-3 shrink-0" />
+            <span className="truncate">Não é {dono}</span>
+          </button>
         )}
         {/* O palpite: o nome com "?" e um clique pra virar marcação. Fora do
             clique do card, como a estrela — ver é uma coisa, marcar é outra. */}

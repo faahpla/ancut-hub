@@ -1,8 +1,8 @@
-import { Star } from 'lucide-react'
+import { Star, UserX } from 'lucide-react'
 import { episodeLabel } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import { HoverPreview } from '@/features/results/hover-preview'
-import type { CharacterShot } from '@shared/types'
+import type { CharacterShot, SceneShot } from '@shared/types'
 
 /**
  * A grade de clipes de vários episódios: a da aba Personagem e a da busca
@@ -13,12 +13,15 @@ export function ClipGrid({
   cenas,
   url,
   largura,
-  onFavoritar
+  onFavoritar,
+  naoE
 }: {
   cenas: CharacterShot[]
   url: (rel: string) => string | null
   largura: number
   onFavoritar: (s: CharacterShot) => void
+  /** Na página de um personagem: "Não é o Nozel" em cada cena. */
+  naoE?: { nome: string; tirar: (s: CharacterShot) => void }
 }): JSX.Element {
   const favoritar = onFavoritar
   return (
@@ -50,6 +53,10 @@ export function ClipGrid({
               e.preventDefault()
               favoritar(s)
             }
+            if (naoE && (e.key === 'n' || e.key === 'N') && !e.ctrlKey) {
+              e.preventDefault()
+              naoE.tirar(s)
+            }
           }}
           className="group relative cursor-pointer overflow-hidden rounded-md border border-border bg-surface-sunken text-left transition-all hover:border-muted"
         >
@@ -76,6 +83,20 @@ export function ClipGrid({
 
           <div className="relative aspect-video w-full overflow-hidden bg-black/40">
             <HoverPreview thumb={url(s.keyframe)} clip={url(s.file)} />
+            {naoE && (
+              <button
+                type="button"
+                title={`Não é ${naoE.nome}: tira esta cena e procura as outras com o mesmo rosto`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  naoE.tirar(s)
+                }}
+                className="absolute bottom-1 left-1 z-10 flex max-w-[calc(100%-3rem)] items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10.5px] font-medium text-white opacity-0 transition-all hover:bg-danger group-hover:opacity-100"
+              >
+                <UserX className="size-3 shrink-0" />
+                <span className="truncate">Não é {naoE.nome}</span>
+              </button>
+            )}
             {s.confidence !== null && (
               <span
                 className={cn(
@@ -91,6 +112,11 @@ export function ClipGrid({
               </span>
             )}
           </div>
+          {(s as SceneShot).fala && (
+            <p className="line-clamp-2 px-2 pt-1.5 text-[12px] leading-snug" title={(s as SceneShot).fala}>
+              “{(s as SceneShot).fala}”
+            </p>
+          )}
           {/* De qual episódio veio: numa grade que mistura o acervo
               inteiro, cena sem procedência não serve pra nada. */}
           <div className="flex items-center gap-1.5 px-2 py-1.5">

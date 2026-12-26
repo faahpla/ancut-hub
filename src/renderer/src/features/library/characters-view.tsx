@@ -11,7 +11,9 @@ import {
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useCorrecaoStore } from '@/stores/correcao-store'
 import { useNav } from '@/stores/nav-store'
+import { CorrecaoBar } from '@/features/results/correcao-bar'
 import { Rosto } from './capa'
 import { ClipGrid } from './clip-grid'
 import type { CharacterEntry, CharacterShot } from '@shared/types'
@@ -146,6 +148,21 @@ export function CharactersView(): JSX.Element {
     )
   }
 
+  // Uma correção gravada (ou desfeita) muda esta lista: relê sem piscar.
+  const tirar = useCorrecaoStore((s) => s.tirar)
+  const versao = useCorrecaoStore((s) => s.versao)
+  useEffect(() => {
+    if (!aberto || versao === 0) return
+    void window.ancut.results
+      .characterShots(aberto.ids)
+      .then((todas) => {
+        const c = useCorrecaoStore.getState()
+        if (c.ocupado || c.versao !== versao) return
+        setCenas((todas ?? []).filter((s) => !animeAberto || s.anime === animeAberto))
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [versao])
+
   // Veio de um clique no rosto, na página do anime: abre direto nele.
   useEffect(() => {
     if (!pedido || !lista) return
@@ -250,13 +267,27 @@ export function CharactersView(): JSX.Element {
           </label>
         </header>
 
+        <CorrecaoBar />
+
         {!cenas ? (
           <div className="grid min-h-[200px] place-items-center">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
         ) : (
           <div>
-            <ClipGrid cenas={cenas} url={url} largura={largura} onFavoritar={favoritar} />
+            <ClipGrid
+              cenas={cenas}
+              url={url}
+              largura={largura}
+              onFavoritar={favoritar}
+              naoE={{
+                nome: aberto.name,
+                tirar: (s) => {
+                  setCenas((atual) => atual?.filter((c) => c.id !== s.id) ?? null)
+                  void tirar([s.id], { id: aberto.ids[0], nome: aberto.name }, s.episodeId)
+                }
+              }}
+            />
           </div>
         )}
       </div>

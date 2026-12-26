@@ -1,13 +1,26 @@
-import { ChevronRight, Clapperboard, FolderOpen, Images, Library, X } from 'lucide-react'
+import {
+  ChevronRight,
+  Clapperboard,
+  Ellipsis,
+  FolderOpen,
+  Images,
+  Library,
+  Ruler,
+  Sparkles,
+  X
+} from 'lucide-react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { MenuBotao } from '@/components/ui/menu-botao'
 import { cn, episodeLabel } from '@/lib/utils'
 import { useNav } from '@/stores/nav-store'
 import { useResultsStore } from '@/stores/results-store'
 import { pastaDoAnime } from '../library/group-episodes'
 import { CharacterList } from './character-list'
 import { ExplorerSyncBar } from './explorer-sync-bar'
-import { BenchmarkButton } from './benchmark-button'
-import { HarvestButton } from './harvest-button'
+import { BenchmarkDialog } from './benchmark-button'
+import { CorrecaoBar } from './correcao-bar'
+import { HarvestDialog } from './harvest-button'
 import { IdentifyButton } from './identify-button'
 import { NextEpisodeButton } from './next-episode-button'
 import { PreviewPlayer } from './preview-player'
@@ -23,6 +36,7 @@ export function ResultsView({
 }): JSX.Element {
   const { results, close, abas, trocarAba, fecharAba } = useResultsStore()
   const abrirAnime = useNav((s) => s.abrirAnime)
+  const [janela, setJanela] = useState<'reforcar' | 'gabarito' | null>(null)
 
   if (!results) return <SemEpisodio onBrowse={onBrowse} />
 
@@ -125,23 +139,6 @@ export function ResultsView({
           <span className="min-w-0 flex-1" />
           <div className="flex shrink-0 items-center gap-2">
         <IdentifyButton results={results} onStarted={onAnalyze} />
-        <BenchmarkButton
-          episodeId={results.episodeId}
-          label={`${results.animeTitle} ${episodeLabel(results.season, results.episode, results.kind, results.titulo)}`}
-        />
-        <HarvestButton episodeId={results.episodeId} />
-        {results.refsDir && (
-          <Button
-            size="sm"
-            variant="secondary"
-            className="gap-1.5"
-            title="Onde ficam as fotos de referência usadas pra reconhecer os personagens"
-            onClick={() => void window.ancut.shell.open(results.refsDir as string)}
-          >
-            <Images />
-            Pasta de refs
-          </Button>
-        )}
         <Button
           size="sm"
           className="gap-1.5"
@@ -150,6 +147,38 @@ export function ResultsView({
           <FolderOpen />
           Abrir pasta
         </Button>
+        <MenuBotao
+          size="sm"
+          variant="ghost"
+          aria-label="Mais opções"
+          title="Mais opções"
+          items={[
+            {
+              label: 'Reforçar refs agora',
+              dica: 'Guarda os melhores rostos deste episódio como foto de referência. Já roda sozinho quando você corrige o episódio.',
+              icon: Sparkles,
+              onSelect: () => setJanela('reforcar')
+            },
+            ...(results.refsDir
+              ? [
+                  {
+                    label: 'Pasta de refs',
+                    dica: 'As fotos usadas pra reconhecer os personagens deste anime.',
+                    icon: Images,
+                    onSelect: () => void window.ancut.shell.open(results.refsDir as string)
+                  }
+                ]
+              : []),
+            {
+              label: 'Marcar como gabarito',
+              dica: 'Este episódio está certo: serve de régua pra medir se o reconhecimento melhora.',
+              icon: Ruler,
+              onSelect: () => setJanela('gabarito')
+            }
+          ]}
+        >
+          <Ellipsis />
+        </MenuBotao>
         <Button
           size="sm"
           variant="ghost"
@@ -176,6 +205,17 @@ export function ResultsView({
       </header>
 
       <ExplorerSyncBar />
+      <CorrecaoBar />
+      {janela === 'reforcar' && (
+        <HarvestDialog episodeId={results.episodeId} onFechar={() => setJanela(null)} />
+      )}
+      {janela === 'gabarito' && (
+        <BenchmarkDialog
+          episodeId={results.episodeId}
+          label={`${results.animeTitle} ${episodeLabel(results.season, results.episode, results.kind, results.titulo)}`}
+          onFechar={() => setJanela(null)}
+        />
+      )}
 
       <div className="grid min-h-0 flex-1 grid-cols-[210px_1fr_330px] gap-2.5">
         <CharacterList />

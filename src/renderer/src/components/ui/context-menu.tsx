@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils'
 
 export interface ContextMenuItem {
   label: string
+  /** Uma linha embaixo do nome: o que isso faz. */
+  dica?: string
   icon?: LucideIcon
   onSelect: () => void
   danger?: boolean
@@ -91,7 +93,12 @@ export function ContextMenu({
       onContextMenu={(e) => e.preventDefault()}
       // Sem animação de entrada: menu de contexto tem que estar sob o cursor
       // no instante do clique, e 0,4s de fade aqui vira sensação de travada.
-      className="fixed z-[60] min-w-[190px] overflow-hidden rounded-lg border border-border bg-surface-elevated py-1 shadow-elevated"
+      className={cn(
+        'fixed z-[60] min-w-[190px] overflow-hidden rounded-lg border border-border bg-surface-elevated py-1 shadow-elevated',
+        // Com explicação o texto quebra linha, e a largura precisa ser a mesma
+        // antes e depois de o menu ser puxado pra dentro da janela.
+        items.some((i) => i.dica) && 'w-[330px]'
+      )}
     >
       {items.map((item) => (
         <button
@@ -114,8 +121,15 @@ export function ContextMenu({
                 : 'text-foreground hover:bg-surface-hover'
           )}
         >
-          {item.icon && <item.icon className="size-3.5 shrink-0" />}
-          {item.label}
+          {item.icon && <item.icon className={cn('size-3.5 shrink-0', item.dica && 'mt-0.5 self-start')} />}
+          {item.dica ? (
+            <span className="flex min-w-0 flex-col gap-0.5 py-0.5">
+              <span className="font-medium">{item.label}</span>
+              <span className="text-[11.5px] leading-snug text-muted-foreground">{item.dica}</span>
+            </span>
+          ) : (
+            item.label
+          )}
         </button>
       ))}
     </div>,

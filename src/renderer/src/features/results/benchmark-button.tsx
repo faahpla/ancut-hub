@@ -1,4 +1,4 @@
-import { CheckCircle2, Ruler, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -16,14 +16,15 @@ import type { BenchmarkCase } from '@shared/types'
  * apaga as identificações do episódio, e se o gabarito morasse junto ele iria
  * embora com elas.
  */
-export function BenchmarkButton({
+export function BenchmarkDialog({
   episodeId,
-  label
+  label,
+  onFechar
 }: {
   episodeId: number
   label: string
+  onFechar: () => void
 }): JSX.Element {
-  const [aberto, setAberto] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [caso, setCaso] = useState<BenchmarkCase | null>(null)
   const [erro, setErro] = useState<string | null>(null)
@@ -42,27 +43,8 @@ export function BenchmarkButton({
     }
   }
 
-  const abrir = (): void => {
-    setCaso(null)
-    setErro(null)
-    setAberto(true)
-  }
-
   return (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="gap-1.5"
-        title="Marca este episódio como resposta certa, pra medir se o reconhecimento melhora ou piora"
-        onClick={abrir}
-      >
-        <Ruler />
-        Gabarito
-      </Button>
-
-      <Dialog open={aberto} onOpenChange={(o) => !salvando && setAberto(o)}>
-        {aberto && (
+    <Dialog open onOpenChange={(o) => !o && !salvando && onFechar()}>
           <DialogContent
             title="Marcar como gabarito"
             description={
@@ -70,15 +52,15 @@ export function BenchmarkButton({
                 ? 'Guardado. Este episódio agora serve de régua.'
                 : 'Congela o estado atual como a identificação correta deste episódio.'
             }
-            onClose={salvando ? undefined : () => setAberto(false)}
+            onClose={salvando ? undefined : onFechar}
             footer={
               caso ? (
-                <Button variant="primary" onClick={() => setAberto(false)}>
+                <Button variant="primary" onClick={onFechar}>
                   Fechar
                 </Button>
               ) : (
                 <>
-                  <Button variant="ghost" disabled={salvando} onClick={() => setAberto(false)}>
+                  <Button variant="ghost" disabled={salvando} onClick={onFechar}>
                     Cancelar
                   </Button>
                   <Button variant="primary" disabled={salvando} onClick={() => void salvar()}>
@@ -124,8 +106,6 @@ export function BenchmarkButton({
               )}
             </div>
           </DialogContent>
-        )}
-      </Dialog>
-    </>
+    </Dialog>
   )
 }

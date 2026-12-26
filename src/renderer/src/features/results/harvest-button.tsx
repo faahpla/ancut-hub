@@ -1,4 +1,4 @@
-import { CheckCircle2, Loader2, Sparkles, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, Loader2, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
@@ -12,8 +12,13 @@ import type { HarvestDone, HarvestProgress } from '@shared/types'
  * do próprio anime — cada episódio conferido deixa a próxima análise mais
  * fiel. É só adição: nada no banco de referências é sobrescrito ou apagado.
  */
-export function HarvestButton({ episodeId }: { episodeId: number }): JSX.Element {
-  const [aberto, setAberto] = useState(false)
+export function HarvestDialog({
+  episodeId,
+  onFechar
+}: {
+  episodeId: number
+  onFechar: () => void
+}): JSX.Element {
   const [rodando, setRodando] = useState(false)
   const [progresso, setProgresso] = useState<HarvestProgress | null>(null)
   const [resultado, setResultado] = useState<HarvestDone | null>(null)
@@ -49,20 +54,7 @@ export function HarvestButton({ episodeId }: { episodeId: number }): JSX.Element
       : 0
 
   return (
-    <>
-      <Button
-        size="sm"
-        variant="secondary"
-        className="gap-1.5"
-        title="Usa os rostos deste episódio pra melhorar o reconhecimento nas próximas análises"
-        onClick={() => setAberto(true)}
-      >
-        <Sparkles />
-        Reforçar refs
-      </Button>
-
-      <Dialog open={aberto} onOpenChange={(o) => !rodando && setAberto(o)}>
-        {aberto && (
+    <Dialog open onOpenChange={(o) => !o && !rodando && onFechar()}>
           <DialogContent
             title="Reforçar refs com este episódio"
             description={
@@ -70,7 +62,7 @@ export function HarvestButton({ episodeId }: { episodeId: number }): JSX.Element
                 ? 'Pronto. As próximas análises deste anime já usam estas referências.'
                 : 'Guarda os rostos mais confiáveis deste episódio como referência do personagem.'
             }
-            onClose={rodando ? undefined : () => setAberto(false)}
+            onClose={rodando ? undefined : onFechar}
             footer={
               resultado ? (
                 <>
@@ -84,7 +76,7 @@ export function HarvestButton({ episodeId }: { episodeId: number }): JSX.Element
                       Abrir pasta de refs
                     </Button>
                   )}
-                  <Button variant="primary" onClick={() => setAberto(false)}>
+                  <Button variant="primary" onClick={onFechar}>
                     Fechar
                   </Button>
                 </>
@@ -93,7 +85,7 @@ export function HarvestButton({ episodeId }: { episodeId: number }): JSX.Element
                   <Button
                     variant="ghost"
                     disabled={rodando}
-                    onClick={() => setAberto(false)}
+                    onClick={onFechar}
                   >
                     Cancelar
                   </Button>
@@ -165,8 +157,6 @@ export function HarvestButton({ episodeId }: { episodeId: number }): JSX.Element
               )}
             </div>
           </DialogContent>
-        )}
-      </Dialog>
-    </>
+    </Dialog>
   )
 }
