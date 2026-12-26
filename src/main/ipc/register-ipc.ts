@@ -397,6 +397,7 @@ export function registerIpc(
   ipcMain.handle(CH.deleteEpisodeApply, async (_e, episodeId: number) =>
     python.deleteEpisodeApply(episodeId)
   )
+  ipcMain.handle(CH.tirarSumidos, async (_e, episodeIds: number[]) => python.tirarSumidos(episodeIds))
   ipcMain.handle(CH.loadResults, async (_e, episodeId: number) =>
     python.loadResults(episodeId)
   )

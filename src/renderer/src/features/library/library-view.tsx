@@ -55,6 +55,7 @@ import {
 import { MergeAnimeDialog } from './merge-anime-dialog'
 import { OrganizeDialog } from './organize-dialog'
 import { SeasonDialog } from './season-dialog'
+import { Sumidos } from './sumidos'
 import { ToBrollDialog } from './to-broll-dialog'
 
 type Filtro = 'tudo' | 'series' | 'filmes'
@@ -130,9 +131,6 @@ export function LibraryView({
     const k = a.pasta.toLowerCase()
     setFixados(fixados.includes(k) ? fixados.filter((x) => x !== k) : [...fixados, k])
   }
-  /** O quadro dos episódios sumidos começa fechado: é aviso, não é a tela. */
-  const [verSumidos, setVerSumidos] = useState(false)
-
   /** O que o último exportar/importar/repescar fez — uma linha no topo. */
   const [aviso, setAviso] = useState<{ ok: boolean; texto: string } | null>(null)
 
@@ -697,7 +695,6 @@ export function LibraryView({
   }
 
   const recentes = recent.slice(0, 5)
-  const nSumidos = semPasta.length || missingRoots
 
   /** Uma lista de títulos no jeito de ver escolhido. */
   const grade = (lista: Anime[]): JSX.Element =>
@@ -818,62 +815,16 @@ export function LibraryView({
 
       {avisos}
 
-      {/*
-        EPISODIOS QUE SUMIRAM DO DISCO. Desde o motor 0.24.8 o motor procura
-        sozinho antes de avisar (pasta que mudou de lugar e sobra de analise
-        repetida, que era o caso da Apotecaria do FAAH). O que sobra aqui sumiu
-        de verdade -- uma linha fina, que abre os detalhes no clique.
-      */}
-      {nSumidos > 0 && (
-        <section className="rounded-lg border border-border/70 bg-surface/50 text-[12.5px]">
-          <button
-            type="button"
-            onClick={() => setVerSumidos((v) => !v)}
-            aria-expanded={verSumidos}
-            className="flex w-full items-center gap-2 px-3.5 py-2 text-left text-muted-foreground hover:text-foreground"
-          >
-            <FolderSearch className="size-4 shrink-0 text-warning" />
-            <span className="flex-1">
-              {nSumidos === 1
-                ? '1 episódio do histórico não foi achado no disco'
-                : `${nSumidos} episódios do histórico não foram achados no disco`}
-            </span>
-            <span className="text-primary">{verSumidos ? 'Esconder' : 'Ver qual'}</span>
-            {verSumidos ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-          </button>
-          {verSumidos && (
-            <div className="flex flex-col gap-2 border-t border-border/60 px-3.5 py-3">
-              <p className="max-w-[760px] leading-relaxed text-muted-foreground">
-                O AnCut procurou nas pastas da Biblioteca e não achou. Se você moveu pra outro lugar, clique em
-                “Procurar em outra pasta” e escolha onde está. Se apagou de propósito, tire da lista — nenhum
-                arquivo é apagado.
-              </p>
-              {semPasta.map((ep) => {
-                const rotulo = `${ep.animeTitle} · ${episodeLabel(ep.season, ep.episode, ep.kind, ep.titulo)}`
-                return (
-                  <div key={ep.episodeId} className="flex items-center gap-3 rounded-md bg-surface-sunken/70 px-3 py-2">
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[13px] font-medium">{rotulo}</span>
-                      <span className="truncate text-[11.5px] text-muted-foreground" title={ep.episodeRoot}>
-                        Estava em {ep.episodeRoot}
-                      </span>
-                    </span>
-                    <Button size="sm" variant="ghost" onClick={() => setExcluindo({ id: ep.episodeId, rotulo })}>
-                      Tirar da lista
-                    </Button>
-                  </div>
-                )
-              })}
-              <div>
-                <Button size="sm" disabled={religando} onClick={() => void procurarEmOutraPasta()}>
-                  <FolderSearch className={cn('size-4', religando && 'animate-pulse')} />
-                  {religando ? 'Procurando…' : 'Procurar em outra pasta'}
-                </Button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
+      <Sumidos
+        semPasta={semPasta}
+        total={semPasta.length || missingRoots}
+        religando={religando}
+        onProcurar={() => void procurarEmOutraPasta()}
+        onTirado={(a) => {
+          setAviso(a)
+          void loadRecent()
+        }}
+      />
 
       {recent.length === 0 && orphans.length === 0 ? (
         <div className="grid min-h-[320px] place-items-center">

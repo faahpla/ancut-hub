@@ -22,6 +22,7 @@ import type {
   MediaKind,
   FavToggle,
   SameFace,
+  SumidosTirados,
   TagAntes,
   TagShot,
   RemoveCharacter,
@@ -602,6 +603,11 @@ export class PythonService {
       ['delete-episode', String(episodeId), 'apply'],
       'delete-episode'
     )
+  }
+
+  /** Tira do histórico os que não têm pasta no disco. Não apaga arquivo. */
+  tirarSumidos(episodeIds: number[]): Promise<SumidosTirados | null> {
+    return this.runOneShot<SumidosTirados>(['tirar-sumidos', episodeIds.join(',')], 'tirar-sumidos')
   }
 
   /** Tem análise rodando agora? (Apagar o original no meio dela não pode.) */

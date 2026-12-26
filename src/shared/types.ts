@@ -289,6 +289,15 @@ export interface EpisodioSemPasta {
   kind: EpisodeKind
   titulo: string
   episodeRoot: string
+  /** O HD dele está desligado: não foi apagado. Motor 0.26.1+. */
+  desligado?: boolean
+}
+
+/** O que saiu da lista. `voltaram`: a pasta existe de novo. */
+export interface SumidosTirados {
+  tirados: number
+  voltaram: number
+  desligados: number
 }
 
 /** O histórico: os que abrem, e os que sumiram do disco. */
@@ -1315,6 +1324,8 @@ export interface AnCutBridge {
     deleteEpisodePlan(episodeId: number): Promise<EpisodeDeletePlan | null>
     /** Apaga a pasta de vez e tira o episódio do histórico. Sem volta. */
     deleteEpisodeApply(episodeId: number): Promise<EpisodeDeletePlan | null>
+    /** Tira do histórico os que não têm pasta no disco. Não apaga arquivo. */
+    tirarSumidos(episodeIds: number[]): Promise<SumidosTirados | null>
     load(episodeId: number): Promise<EpisodeResults | null>
     /** `characterId` 0 (ou negativo) traz TODAS as cenas do episódio. */
     shots(episodeId: number, characterId: number): Promise<ShotRow[]>

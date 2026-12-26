@@ -133,6 +133,8 @@ export const CH = {
   acervoAcertar: 'results:acervo-acertar',
   /** Manda a pasta pra Lixeira do Windows e tira do histórico. */
   deleteEpisodeApply: 'results:delete-episode-apply',
+  /** Tira do histórico, de uma vez, os episódios sem pasta no disco. */
+  tirarSumidos: 'results:tirar-sumidos',
 
   /** Renderer → main: lê/grava as configurações persistidas. */
   settingsGet: 'settings:get',

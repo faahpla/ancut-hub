@@ -119,6 +119,7 @@ const bridge: AnCutBridge = {
       ipcRenderer.invoke(CH.deleteEpisodePlan, episodeId),
     deleteEpisodeApply: (episodeId: number) =>
       ipcRenderer.invoke(CH.deleteEpisodeApply, episodeId),
+    tirarSumidos: (episodeIds: number[]) => ipcRenderer.invoke(CH.tirarSumidos, episodeIds),
     load: (episodeId: number) => ipcRenderer.invoke(CH.loadResults, episodeId),
     shots: (episodeId: number, characterId: number) =>
       ipcRenderer.invoke(CH.loadShots, episodeId, characterId),
